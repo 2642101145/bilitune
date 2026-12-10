@@ -2,6 +2,28 @@ import 'package:flutter/foundation.dart';
 
 const _unset = Object();
 
+/// B 站标题常见数学花体字符（U+1D400–U+1D7FF）在本机字体缺失，
+/// 会渲染成 tofu 方块。展示前折回 ASCII。
+/// 区间按 26 大写 + 26 小写循环，每段 52；字符本身即承载风格，无需区分粗细。
+String normalizeDisplayTitle(String value) {
+  final buffer = StringBuffer();
+  for (final rune in value.runes) {
+    if (rune >= 0x1D7CE && rune <= 0x1D7FF) {
+      buffer.writeCharCode(0x30 + (rune - 0x1D7CE) % 10); // 0-9
+    } else if (rune >= 0x1D400 && rune <= 0x1D7A3) {
+      final offset = (rune - 0x1D400) % 52;
+      if (offset < 26) {
+        buffer.writeCharCode(0x41 + offset); // A-Z
+      } else {
+        buffer.writeCharCode(0x61 + offset - 26); // a-z
+      }
+    } else {
+      buffer.writeCharCode(rune);
+    }
+  }
+  return buffer.toString();
+}
+
 /// Whether a piece of content is an audio-area track or a video (mv) track.
 /// (design doc §15: BiliTune handles both audio区 and video稿件.)
 enum ContentType { audio, video }
@@ -18,7 +40,7 @@ extension AudioQualityPreferenceX on AudioQualityPreference {
   };
 
   String get description => switch (this) {
-    AudioQualityPreference.auto => '自动选择最高音质',
+    AudioQualityPreference.auto => '自动选择兼容的高音质',
     AudioQualityPreference.lossless => 'FLAC / Hi-Res',
     AudioQualityPreference.high => '180-320 kbps',
     AudioQualityPreference.medium => '100-140 kbps',
@@ -173,7 +195,7 @@ class Track {
     final sourceExpiresAt = (json['sourceExpiresAt'] as num?)?.toInt();
     return Track(
       id: json['id']?.toString() ?? '',
-      title: json['title']?.toString() ?? '',
+      title: normalizeDisplayTitle(json['title']?.toString() ?? ''),
       artist: json['artist']?.toString() ?? '',
       duration: Duration(
         milliseconds:
@@ -636,7 +658,7 @@ class DownloadTask {
   factory DownloadTask.fromJson(Map<String, dynamic> json) {
     return DownloadTask(
       id: json['id']?.toString() ?? '',
-      title: json['title']?.toString() ?? '',
+      title: normalizeDisplayTitle(json['title']?.toString() ?? ''),
       artist: json['artist']?.toString() ?? '',
       type: (json['type']?.toString() ?? '') == ContentType.video.name
           ? ContentType.video

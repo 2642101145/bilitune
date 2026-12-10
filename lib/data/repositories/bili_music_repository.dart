@@ -562,9 +562,12 @@ class BiliMusicRepository {
     final dolbySource = dolby.isEmpty
         ? null
         : _sourceFromDashAudio(_asMap(dolby.first), label: 'Dolby');
-    final specialFirst =
-        quality == AudioQualityPreference.auto ||
-        quality == AudioQualityPreference.lossless;
+    // Some Android DAC players (e.g. Shanling M3X / Android 7.1) cannot render
+    // DASH Hi-Res FLAC or Dolby streams through libmpv: the player advances its
+    // position but emits silence. Keep the automatic preference on the broadly
+    // supported AAC ladder; only an explicit lossless request opts into the
+    // special tracks.
+    final specialFirst = quality == AudioQualityPreference.lossless;
 
     if (specialFirst) {
       if (flacSource != null) return flacSource;
@@ -866,7 +869,7 @@ class BiliMusicRepository {
     final owner = _asMap(data['owner']);
     return Track(
       id: id,
-      title: data['title']?.toString() ?? '',
+      title: normalizeDisplayTitle(data['title']?.toString() ?? ''),
       artist: owner['name']?.toString() ?? '',
       duration: _parseDuration(data['duration']),
       type: ContentType.video,
@@ -1076,8 +1079,9 @@ class BiliMusicRepository {
     return match == null ? null : int.tryParse(match.group(1)!);
   }
 
-  String _stripHtml(String value) =>
-      value.replaceAll(RegExp(r'<[^>]+>'), '').replaceAll('&amp;', '&');
+  String _stripHtml(String value) => normalizeDisplayTitle(
+        value.replaceAll(RegExp(r'<[^>]+>'), '').replaceAll('&amp;', '&'),
+      );
 
   bool _isMusicSearchItem(Map<String, dynamic> item) {
     final tid =

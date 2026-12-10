@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -13,6 +15,12 @@ import '../../shared/widgets/cover_image.dart';
 import '../../shared/widgets/favorite_folder_dialogs.dart';
 import '../../shared/widgets/play_button.dart';
 import '../../shared/widgets/progress_bar.dart';
+
+/// Shanling M3X (Android 7.1) paints its status bar as an overlay and reports
+/// `viewPadding.top == 0`, so the header buttons land underneath the bar and
+/// cannot be tapped. Reserve explicit space when the reported inset is ~0.
+const double _overlayStatusBarInset = 48;
+const double _minReportedTopInset = 24;
 
 class FullScreenPlayer extends ConsumerStatefulWidget {
   const FullScreenPlayer({super.key});
@@ -29,13 +37,21 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer> {
     final colors = context.colors;
     final track = ref.watch(playbackProvider.select((state) => state.track));
     final media = MediaQuery.of(context);
-    final topInset = media.viewPadding.top + AppSpacing.s3;
+    final reportedTop = media.viewPadding.top;
+    final effectiveTop = reportedTop < _minReportedTopInset
+        ? _overlayStatusBarInset
+        : reportedTop;
+    final topInset = effectiveTop + AppSpacing.s3;
+    final topCompensation = effectiveTop - reportedTop;
     final bottomInset = media.padding.bottom + AppSpacing.s3;
     final hue = ((track?.gradientSeed ?? 0) * 47) % 360;
     final topColor = HSLColor.fromAHSL(1, hue.toDouble(), 0.45, 0.30).toColor();
     final coverSize = math.min(
       media.size.width - AppSpacing.s12,
-      media.size.height * 0.34,
+      math.max(
+        media.size.height * 0.34 - topCompensation,
+        media.size.height * 0.24,
+      ),
     );
 
     return GestureDetector(
@@ -61,7 +77,17 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer> {
           ),
           child: Column(
             children: [
-              _Header(onClose: () => Navigator.of(context).pop()),
+              _Header(
+                onClose: () => Navigator.of(context).pop(),
+                onMore: track == null
+                    ? null
+                    : () => showModalBottomSheet<void>(
+                        context: context,
+                        isScrollControlled: true,
+                        backgroundColor: Colors.transparent,
+                        builder: (_) => _MoreMenuSheet(track: track),
+                      ),
+              ),
               const SizedBox(height: AppSpacing.s4),
               SizedBox(
                 width: coverSize,
@@ -98,6 +124,169 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer> {
       1 => const _QueuePaneHost(),
       _ => const _RelatedPaneHost(),
     };
+  }
+}
+
+class _MoreMenuSheet extends ConsumerWidget {
+  const _MoreMenuSheet({required this.track});
+
+  final Track track;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = context.colors;
+    final settings = ref.watch(playbackSettingsProvider);
+    final playbackNotifier = ref.read(playbackProvider.notifier);
+    final settingsNotifier = ref.read(playbackSettingsProvider.notifier);
+    final downloadNotifier = ref.read(downloadQueueProvider.notifier);
+
+    Future<void> pickQuality() async {
+      final selected = await showDialog<AudioQualityPreference>(
+        context: context,
+        builder: (dialogContext) => SimpleDialog(
+          backgroundColor: colors.bgElevated,
+          title: Text(
+            '播放音质',
+            style: AppTypography.titleM.copyWith(color: colors.textPrimary),
+          ),
+          children: [
+            for (final value in AudioQualityPreference.values)
+              SimpleDialogOption(
+                onPressed: () => Navigator.of(dialogContext).pop(value),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            value.label,
+                            style: AppTypography.body.copyWith(
+                              color: value == settings.audioQuality
+                                  ? colors.brand
+                                  : colors.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            value.description,
+                            style: AppTypography.caption.copyWith(
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (value == settings.audioQuality)
+                      Icon(Icons.check_rounded, color: colors.brand),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      );
+      if (selected == null || selected == settings.audioQuality) return;
+      await settingsNotifier.setAudioQuality(selected);
+      final playback = ref.read(playbackProvider);
+      if (playback.track?.id == track.id) {
+        await playbackNotifier.playTrack(track, queue: playback.queue);
+      }
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('已切换到${selected.label}，正在重新加载')),
+        );
+      }
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.bgElevated,
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(AppRadius.lg),
+        ),
+      ),
+      child: SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              margin: const EdgeInsets.symmetric(vertical: AppSpacing.s3),
+              decoration: BoxDecoration(
+                color: colors.bgHighlight,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s5),
+              child: Text(
+                '更多操作',
+                style: AppTypography.titleM.copyWith(color: colors.textPrimary),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.s2),
+            ListTile(
+              leading: Icon(Icons.tune_rounded, color: colors.textSecondary),
+              title: Text('播放音质', style: AppTypography.body.copyWith(color: colors.textPrimary)),
+              subtitle: Text(
+                '${settings.audioQuality.label} · ${settings.audioQuality.description}',
+                style: AppTypography.caption.copyWith(color: colors.textSecondary),
+              ),
+              onTap: pickQuality,
+            ),
+            ListTile(
+              leading: Icon(Icons.favorite_border_rounded, color: colors.textSecondary),
+              title: Text('加入收藏', style: AppTypography.body.copyWith(color: colors.textPrimary)),
+              onTap: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                final added = await showAddToFavoriteDialog(context, track);
+                if (added == true) playbackNotifier.setLiked(true);
+                if (!context.mounted) return;
+                Navigator.of(context).pop();
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      added == true ? '已加入收藏' : '未加入收藏',
+                    ),
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.download_outlined, color: colors.textSecondary),
+              title: Text('下载到本机', style: AppTypography.body.copyWith(color: colors.textPrimary)),
+              onTap: () {
+                unawaited(downloadNotifier.enqueueTrack(track));
+                Navigator.of(context).pop();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('已加入下载队列')),
+                );
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.content_copy_rounded, color: colors.textSecondary),
+              title: Text('复制 BV 号', style: AppTypography.body.copyWith(color: colors.textPrimary)),
+              subtitle: Text(
+                track.bvid ?? track.webUrl?.toString() ?? track.id,
+                style: AppTypography.caption.copyWith(color: colors.textSecondary),
+              ),
+              onTap: () {
+                final value = track.bvid ??
+                    track.webUrl?.toString() ??
+                    track.id;
+                unawaited(Clipboard.setData(ClipboardData(text: value)));
+                Navigator.of(context).pop();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('已复制：$value')),
+                );
+              },
+            ),
+            const SizedBox(height: AppSpacing.s2),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -305,9 +494,10 @@ class _RelatedPaneHost extends ConsumerWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.onClose});
+  const _Header({required this.onClose, this.onMore});
 
   final VoidCallback onClose;
+  final VoidCallback? onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -332,7 +522,7 @@ class _Header extends StatelessWidget {
           const Spacer(),
           IconButton(
             icon: Icon(Icons.more_horiz_rounded, color: colors.textPrimary),
-            onPressed: () {},
+            onPressed: onMore,
           ),
         ],
       ),

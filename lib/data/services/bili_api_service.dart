@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import '../../core/network/bili_api_endpoints.dart';
@@ -58,7 +60,9 @@ class BiliApiService {
       BiliApiEndpoints.suggest,
       query: <String, dynamic>{'term': keyword, 'main_ver': 'v1'},
     );
-    return _json(response)['result'] ?? _json(response)['data'];
+    final result = _json(response)['result'];
+    if (result is Map && result['tag'] is List) return result['tag'];
+    return result ?? _json(response)['data'];
   }
 
   Future<List<Map<String, dynamic>>> searchVideos(
@@ -463,6 +467,10 @@ class BiliApiService {
 
   Map<String, dynamic> _json(Response response) {
     if (response.data is Map) return Map<String, dynamic>.from(response.data);
+    if (response.data is String) {
+      final decoded = jsonDecode(response.data as String);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    }
     throw BiliApiException('Unexpected response shape', details: response.data);
   }
 

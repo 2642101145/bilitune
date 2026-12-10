@@ -69,6 +69,7 @@ class _BiliTuneAppState extends ConsumerState<BiliTuneApp>
       darkTheme: AppTheme.dark(),
       themeMode: themeMode,
       routerConfig: appRouter,
+      backButtonDispatcher: safeBackButtonDispatcher,
       builder: (context, child) {
         final content = child ?? const SizedBox.shrink();
         final app = Stack(

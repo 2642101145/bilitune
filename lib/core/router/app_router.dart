@@ -87,6 +87,39 @@ mobileTabs =
       ),
     ];
 
+/// go_router 17.2.3 的 `GoRouterDelegate.popRoute()` 在路由配置尚未建立
+/// (`currentConfiguration.matches.isEmpty`) 时会对空列表调用 `.last`，抛
+/// `Bad state: No element`。release 下这个未捕获异常会让 Flutter 停止绘制，
+/// 表现就是黑屏。返回键落到这个窗口时直接放行给系统，不进 go_router。
+class SafeBackButtonDispatcher extends RootBackButtonDispatcher {
+  SafeBackButtonDispatcher(this.router);
+
+  final GoRouter router;
+
+  @override
+  Future<bool> didPopRoute() async {
+    try {
+      if (router.routerDelegate.currentConfiguration.matches.isEmpty) {
+        return false;
+      }
+      return await super.didPopRoute();
+    } catch (error, stackTrace) {
+      // Any go_router pop failure must never escape into the Flutter framework.
+      // An uncaught error here stops painting and shows as a black screen in
+      // release builds. Log it and let the system handle the back press.
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'app_router.dart',
+          context: ErrorDescription('SafeBackButtonDispatcher.didPopRoute'),
+        ),
+      );
+      return false;
+    }
+  }
+}
+
 final GoRouter appRouter = GoRouter(
   initialLocation: '/discover',
   routes: <RouteBase>[
@@ -126,3 +159,6 @@ final GoRouter appRouter = GoRouter(
     ),
   ],
 );
+
+final SafeBackButtonDispatcher safeBackButtonDispatcher =
+    SafeBackButtonDispatcher(appRouter);

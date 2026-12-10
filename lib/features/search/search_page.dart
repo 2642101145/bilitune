@@ -59,6 +59,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       (label: '全站视频', mode: SearchMode.all),
     ];
     final query = state.query.trim();
+    final controllerQuery = _controller.text.trim();
     final displayItems = state.results;
 
     return ListView(
@@ -125,7 +126,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           ),
           const SizedBox(height: AppSpacing.s4),
         ],
-        if (query.isNotEmpty && state.suggestions.isNotEmpty) ...[
+        if (controllerQuery.isNotEmpty && state.suggestions.isNotEmpty) ...[
           SectionHeader(title: '搜索建议'),
           const SizedBox(height: AppSpacing.s4),
           Wrap(
