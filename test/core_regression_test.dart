@@ -1,6 +1,7 @@
 import 'package:bilitune/core/network/bili_cookie_store.dart';
 import 'package:bilitune/data/models/models.dart';
 import 'package:bilitune/data/services/github_release_service.dart';
+import 'package:bilitune/state/providers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
@@ -93,6 +94,19 @@ void main() {
       );
       expect(
         isRemoteReleaseNewer(currentVersion: '1.2.3', remoteTag: 'v1.2.2'),
+        isFalse,
+      );
+    });
+  });
+
+  group('PlaybackSettings', () {
+    test('persists immersive fullscreen preference', () {
+      const settings = PlaybackSettings(immersiveFullscreen: true);
+      final restored = PlaybackSettings.fromJson(settings.toJson());
+      expect(restored.immersiveFullscreen, isTrue);
+      expect(
+        PlaybackSettings.fromJson(<String, dynamic>{})
+            .immersiveFullscreen,
         isFalse,
       );
     });

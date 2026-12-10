@@ -95,6 +95,7 @@ class PlaybackSettings {
     this.playbackSpeed = 1.0,
     this.lyricsSourcePreference = LyricsSourcePreference.auto,
     this.immersiveDefaultTheme = ImmersiveThemePreference.standard,
+    this.immersiveFullscreen = false,
     this.historyLimit = 100,
   });
 
@@ -102,6 +103,7 @@ class PlaybackSettings {
   final double playbackSpeed;
   final LyricsSourcePreference lyricsSourcePreference;
   final ImmersiveThemePreference immersiveDefaultTheme;
+  final bool immersiveFullscreen;
   final int historyLimit;
 
   PlaybackSettings copyWith({
@@ -109,6 +111,7 @@ class PlaybackSettings {
     double? playbackSpeed,
     LyricsSourcePreference? lyricsSourcePreference,
     ImmersiveThemePreference? immersiveDefaultTheme,
+    bool? immersiveFullscreen,
     int? historyLimit,
   }) {
     return PlaybackSettings(
@@ -118,6 +121,7 @@ class PlaybackSettings {
           lyricsSourcePreference ?? this.lyricsSourcePreference,
       immersiveDefaultTheme:
           immersiveDefaultTheme ?? this.immersiveDefaultTheme,
+      immersiveFullscreen: immersiveFullscreen ?? this.immersiveFullscreen,
       historyLimit: historyLimit ?? this.historyLimit,
     );
   }
@@ -128,6 +132,7 @@ class PlaybackSettings {
       'playbackSpeed': playbackSpeed,
       'lyricsSourcePreference': lyricsSourcePreference.name,
       'immersiveDefaultTheme': immersiveDefaultTheme.name,
+      'immersiveFullscreen': immersiveFullscreen,
       'historyLimit': historyLimit,
     };
   }
@@ -150,6 +155,7 @@ class PlaybackSettings {
         json['immersiveDefaultTheme'],
         ImmersiveThemePreference.standard,
       ),
+      immersiveFullscreen: json['immersiveFullscreen'] == true,
       historyLimit: _clampHistoryLimit(json['historyLimit']),
     );
   }
@@ -309,6 +315,9 @@ class PlaybackSettingsNotifier extends Notifier<PlaybackSettings> {
 
   Future<void> setImmersiveDefaultTheme(ImmersiveThemePreference value) =>
       _update(state.copyWith(immersiveDefaultTheme: value));
+
+  Future<void> setImmersiveFullscreen(bool value) =>
+      _update(state.copyWith(immersiveFullscreen: value));
 
   Future<void> setHistoryLimit(int value) async {
     final limit = _clampHistoryLimit(value);

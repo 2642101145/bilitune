@@ -122,6 +122,16 @@ class SettingsPage extends ConsumerWidget {
                   .read(playbackSettingsProvider.notifier)
                   .setImmersiveDefaultTheme(value),
             ),
+            if (Platform.isWindows)
+              _SwitchTile(
+                icon: Icons.crop_free_rounded,
+                title: '沉浸页自动全屏',
+                subtitle: '打开沉浸页时在当前显示器全屏，退出后自动还原窗口',
+                value: playbackSettings.immersiveFullscreen,
+                onChanged: (value) => ref
+                    .read(playbackSettingsProvider.notifier)
+                    .setImmersiveFullscreen(value),
+              ),
             _DropdownTile<int>(
               icon: Icons.history_rounded,
               title: '播放历史记录上限',

@@ -89,11 +89,52 @@ class _ImmersivePlayerState extends ConsumerState<ImmersivePlayer> {
   Color? _coverColor;
   String? _paletteKey;
   Timer? _hideControlsTimer;
+  bool _isFullscreen = false;
+  bool _restoreFullscreenOnClose = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (Platform.isWindows) _initializeFullscreen();
+  }
 
   @override
   void dispose() {
     _hideControlsTimer?.cancel();
+    if (_restoreFullscreenOnClose) {
+      unawaited(windowManager.setFullScreen(false).catchError((_) {}));
+    }
     super.dispose();
+  }
+
+  Future<void> _initializeFullscreen() async {
+    try {
+      final alreadyFullscreen = await windowManager.isFullScreen();
+      if (!mounted) return;
+      if (alreadyFullscreen) {
+        setState(() => _isFullscreen = true);
+        return;
+      }
+      if (!ref.read(playbackSettingsProvider).immersiveFullscreen) return;
+      await windowManager.setFullScreen(true);
+      if (!mounted) {
+        await windowManager.setFullScreen(false).catchError((_) {});
+        return;
+      }
+      _restoreFullscreenOnClose = true;
+      setState(() => _isFullscreen = true);
+    } catch (_) {}
+  }
+
+  Future<void> _toggleFullscreen() async {
+    if (!Platform.isWindows) return;
+    final next = !_isFullscreen;
+    try {
+      await windowManager.setFullScreen(next);
+      if (!mounted) return;
+      _restoreFullscreenOnClose = next;
+      setState(() => _isFullscreen = next);
+    } catch (_) {}
   }
 
   @override
@@ -184,8 +225,10 @@ class _ImmersivePlayerState extends ConsumerState<ImmersivePlayer> {
                   visible: _controlsVisible,
                   mode: _themeMode,
                   compact: compact,
+                  fullscreen: _isFullscreen,
                   onClose: () => Navigator.of(context).pop(),
                   onToggleTheme: _cycleTheme,
+                  onToggleFullscreen: _toggleFullscreen,
                 ),
               ],
             ),
@@ -3441,15 +3484,19 @@ class _TopControls extends ConsumerWidget {
     required this.visible,
     required this.mode,
     required this.compact,
+    required this.fullscreen,
     required this.onClose,
     required this.onToggleTheme,
+    required this.onToggleFullscreen,
   });
 
   final bool visible;
   final _ImmersiveThemeMode mode;
   final bool compact;
+  final bool fullscreen;
   final VoidCallback onClose;
   final VoidCallback onToggleTheme;
+  final VoidCallback onToggleFullscreen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -3539,6 +3586,15 @@ class _TopControls extends ConsumerWidget {
                           active: mode != _ImmersiveThemeMode.standard,
                           onPressed: onToggleTheme,
                         ),
+                        if (Platform.isWindows)
+                          _TopIconButton(
+                            icon: fullscreen
+                                ? Icons.fullscreen_exit_rounded
+                                : Icons.fullscreen_rounded,
+                            tooltip: fullscreen ? '退出全屏' : '当前显示器全屏',
+                            active: fullscreen,
+                            onPressed: onToggleFullscreen,
+                          ),
                       ],
                     ),
                   ],
