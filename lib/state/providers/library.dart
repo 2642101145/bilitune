@@ -78,8 +78,13 @@ class LibraryNotifier extends Notifier<LibraryState> {
     return const LibraryState();
   }
 
-  Future<void> _bootstrap() async {
-    state = const LibraryState(isLoading: true);
+  Future<void> _bootstrap({bool preserveSelection = false}) async {
+    final previousFolderId = state.selectedFolderId;
+    final previousKeyword = state.trackKeyword;
+    state = LibraryState(
+      isLoading: true,
+      trackKeyword: preserveSelection ? previousKeyword : '',
+    );
     try {
       final auth = ref.read(authProvider);
       final repository = ref.read(biliMusicRepositoryProvider);
@@ -100,12 +105,34 @@ class LibraryNotifier extends Notifier<LibraryState> {
       if (trimmedHistory.length != recentHistory.length) {
         await local.savePlaybackHistory(trimmedHistory);
       }
+
+      // 下拉刷新时保留当前选中的歌单；若该歌单已被远端移除则回退到最近播放。
+      int? selectedFolderId;
+      List<Track> selectedFolderTracks = const <Track>[];
+      if (preserveSelection && previousFolderId != null) {
+        final stillExists =
+            previousFolderId == libraryDownloadsPlaylistId ||
+            folders.any((folder) => folder.mediaId == previousFolderId);
+        if (stillExists) {
+          selectedFolderId = previousFolderId;
+          if (previousFolderId != libraryDownloadsPlaylistId) {
+            selectedFolderTracks = await repository.favoriteFolderTracks(
+              previousFolderId,
+              keyword: previousKeyword.trim().isEmpty
+                  ? null
+                  : previousKeyword.trim(),
+            );
+          }
+        }
+      }
+
       state = state.copyWith(
         folders: folders,
-        selectedFolderId: null,
-        selectedFolderTracks: const <Track>[],
+        selectedFolderId: selectedFolderId,
+        selectedFolderTracks: selectedFolderTracks,
         recentHistory: trimmedHistory,
         isLoading: false,
+        errorMessage: null,
       );
     } catch (error) {
       state = state.copyWith(isLoading: false, errorMessage: error.toString());
@@ -200,7 +227,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
   Future<void> refresh() async {
     _bootstrapped = false;
-    await _bootstrap();
+    await _bootstrap(preserveSelection: true);
   }
 
   Future<void> createFavoriteFolder({

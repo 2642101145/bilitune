@@ -134,30 +134,36 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
             ],
           );
 
-    return ListView(
-      padding: EdgeInsets.fromLTRB(pad, AppSpacing.s4, pad, AppSpacing.s12),
-      children: [
-        Text(
-          '我的歌单',
-          style: AppTypography.titleL.copyWith(color: colors.textPrimary),
-        ),
-        if (!auth.isSignedIn) ...[
-          const SizedBox(height: AppSpacing.s3),
+    return RefreshIndicator(
+      onRefresh: libraryNotifier.refresh,
+      color: colors.brand,
+      backgroundColor: colors.bgElevated,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(pad, AppSpacing.s4, pad, AppSpacing.s12),
+        children: [
           Text(
-            '登录后可同步 B 站收藏夹；最近播放和我的下载可直接使用。',
-            style: AppTypography.caption.copyWith(color: colors.textSecondary),
+            '我的歌单',
+            style: AppTypography.titleL.copyWith(color: colors.textPrimary),
           ),
+          if (!auth.isSignedIn) ...[
+            const SizedBox(height: AppSpacing.s3),
+            Text(
+              '登录后可同步 B 站收藏夹；最近播放和我的下载可直接使用。',
+              style: AppTypography.caption.copyWith(color: colors.textSecondary),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.s5),
+          if (library.errorMessage != null) ...[
+            Text(
+              library.errorMessage!,
+              style: AppTypography.caption.copyWith(color: colors.error),
+            ),
+            const SizedBox(height: AppSpacing.s4),
+          ],
+          content,
         ],
-        const SizedBox(height: AppSpacing.s5),
-        if (library.errorMessage != null) ...[
-          Text(
-            library.errorMessage!,
-            style: AppTypography.caption.copyWith(color: colors.error),
-          ),
-          const SizedBox(height: AppSpacing.s4),
-        ],
-        content,
-      ],
+      ),
     );
   }
 
