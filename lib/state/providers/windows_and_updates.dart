@@ -237,7 +237,10 @@ class AppUpdateNotifier extends Notifier<AppUpdateState> {
         installerAsset: installerAsset,
       );
     } catch (error) {
-      state = state.copyWith(isChecking: false, errorMessage: error.toString());
+      state = state.copyWith(
+        isChecking: false,
+        errorMessage: describeUpdateError(error),
+      );
       return null;
     }
   }

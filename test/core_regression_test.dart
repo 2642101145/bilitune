@@ -3,6 +3,7 @@ import 'package:bilitune/core/network/bili_cookie_store.dart';
 import 'package:bilitune/data/models/models.dart';
 import 'package:bilitune/data/services/github_release_service.dart';
 import 'package:bilitune/state/providers.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
@@ -90,6 +91,25 @@ void main() {
         GithubRepositoryConfig.htmlUrl,
         'https://github.com/2642101145/bilitune',
       );
+      expect(
+        GithubRepositoryConfig.releasesUrl,
+        'https://github.com/2642101145/bilitune/releases/latest',
+      );
+    });
+
+    test('turns GitHub rate-limit errors into actionable text', () {
+      final limited = DioException(
+        requestOptions: RequestOptions(path: '/releases/latest'),
+        response: Response<String>(
+          requestOptions: RequestOptions(path: '/releases/latest'),
+          statusCode: 403,
+        ),
+      );
+      final message = describeUpdateError(limited);
+      expect(message, contains('访问过于频繁'));
+      expect(message, contains('打开下载页'));
+      expect(message, isNot(contains('DioException')));
+      expect(describeUpdateError(StateError('boom')), '检查更新失败，请稍后重试。');
     });
   });
 

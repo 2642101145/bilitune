@@ -471,6 +471,14 @@ Future<void> _checkAndHandleUpdate(BuildContext context, WidgetRef ref) async {
       message: error,
       icon: Icons.error_outline_rounded,
       accentColor: colors.error,
+      actionLabel: '打开下载页',
+      onAction: () => unawaited(
+        launchUrl(
+          Uri.parse(GithubRepositoryConfig.releasesUrl),
+          mode: LaunchMode.externalApplication,
+        ),
+      ),
+      duration: const Duration(seconds: 6),
     );
     return;
   }

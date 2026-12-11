@@ -10,6 +10,23 @@ class GithubRepositoryConfig {
   static const name = 'bilitune';
   static const apiBase = 'https://api.github.com/repos/$owner/$name';
   static const htmlUrl = 'https://github.com/$owner/$name';
+  static const releasesUrl = '$htmlUrl/releases/latest';
+}
+
+/// GitHub 匿名 API 每小时仅 60 次，公司/家庭 NAT 共享出口 IP 时很容易
+/// 触发 403 限流。把技术异常转成可操作的提示，不把 DioException 原文
+/// 直接抛给用户。
+String describeUpdateError(Object error) {
+  if (error is DioException && error.response?.statusCode == 403) {
+    return 'GitHub 接口访问过于频繁（每小时 60 次上限），请稍后再试，'
+        '或点「打开下载页」手动下载。';
+  }
+  if (error is DioException) {
+    final code = error.response?.statusCode;
+    if (code != null) return '更新服务返回错误（$code），请稍后再试。';
+    return '无法连接更新服务，请检查网络后重试。';
+  }
+  return '检查更新失败，请稍后重试。';
 }
 
 class GithubReleaseAsset {
