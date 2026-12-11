@@ -156,6 +156,12 @@ class PlaybackState {
 }
 
 class PlaybackNotifier extends Notifier<PlaybackState> {
+  /// 音源解析失败时的退避间隔：首次 + 2 次重试 = 最多 3 次尝试。
+  static const _sourceRetryDelays = <Duration>[
+    Duration(seconds: 1),
+    Duration(seconds: 3),
+  ];
+
   Timer? _bufferingFallbackTimer;
   Timer? _playbackPersistTimer;
   Timer? _systemMediaSyncTimer;
@@ -444,15 +450,20 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     );
   }
 
-  Future<void> playTrack(Track track, {List<Track>? queue}) async {
+  Future<void> playTrack(
+    Track track, {
+    List<Track>? queue,
+    Set<String>? failedTrackIds,
+  }) async {
     final nextQueue = queue ?? state.queue;
+    final failedIds = failedTrackIds ?? <String>{};
     state = state.copyWith(
       track: track,
       queue: nextQueue.isEmpty ? <Track>[track] : nextQueue,
       source: null,
       position: Duration.zero,
       bufferAhead: Duration.zero,
-      isBuffering: false,
+      isBuffering: true,
       bufferingPercentage: 0,
       mediaDuration: null,
       isPlaying: true,
@@ -463,22 +474,52 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
 
     if (!_hasResolvableSource(track)) {
       await _player?.stop();
-      state = state.copyWith(isPlaying: false, errorMessage: '当前内容没有可播放源');
+      failedIds.add(track.id);
+      _fallbackToNextTrack(failedIds, '当前内容没有可播放源');
       return;
     }
 
-    try {
-      final source = await ref
-          .read(biliMusicRepositoryProvider)
-          .resolvePlaybackSource(
-            track,
-            quality: ref.read(playbackSettingsProvider).audioQuality,
-          );
-      final openedSource = await _openPlaybackSource(source);
-      state = state.copyWith(source: openedSource, errorMessage: null);
-    } catch (error) {
-      state = state.copyWith(isPlaying: false, errorMessage: error.toString());
+    Object? lastError;
+    for (var attempt = 0; attempt <= _sourceRetryDelays.length; attempt++) {
+      if (attempt > 0) {
+        await Future<void>.delayed(_sourceRetryDelays[attempt - 1]);
+        // 退避期间用户可能已切歌或暂停，放弃本次重试，避免后台偷偷换曲。
+        if (state.track?.id != track.id || !state.isPlaying) return;
+      }
+      try {
+        final source = await ref
+            .read(biliMusicRepositoryProvider)
+            .resolvePlaybackSource(
+              track,
+              quality: ref.read(playbackSettingsProvider).audioQuality,
+            );
+        final openedSource = await _openPlaybackSource(source);
+        state = state.copyWith(
+          source: openedSource,
+          isBuffering: false,
+          errorMessage: null,
+        );
+        return;
+      } catch (error) {
+        lastError = error;
+        debugPrint(
+          'BiliTune resolve source failed (attempt ${attempt + 1}/'
+          '${_sourceRetryDelays.length + 1}) track=${track.id}: $error',
+        );
+      }
     }
+
+    failedIds.add(track.id);
+    _fallbackToNextTrack(
+      failedIds,
+      lastError?.toString() ?? '无法解析播放源',
+    );
+  }
+
+  /// 音源重试耗尽后切下一首；整轮队列都失败才置暂停，避免无限切歌。
+  void _fallbackToNextTrack(Set<String> failedIds, String reason) {
+    debugPrint('BiliTune source failed, fallback to next track: $reason');
+    next(failedTrackIds: failedIds);
   }
 
   Future<void> togglePlay() async {
@@ -488,7 +529,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     }
     if (state.track == null) return;
     if (state.isPlaying) {
-      state = state.copyWith(isPlaying: false);
+      state = state.copyWith(isPlaying: false, isBuffering: false);
       return;
     }
     await _resumePlaybackState(state.copyWith(isPlaying: true));
@@ -509,12 +550,12 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     unawaited(seek(next));
   }
 
-  void next() {
+  void next({Set<String>? failedTrackIds}) {
     final queue = state.queue;
     if (queue.isEmpty) return;
     final currentIndex = queue.indexWhere((item) => item.id == state.track?.id);
     if (currentIndex < 0) {
-      unawaited(playTrack(queue.first, queue: queue));
+      _playCandidate(queue.first, queue, failedTrackIds);
       return;
     }
     final nextIndex = state.shuffle
@@ -522,10 +563,44 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
         : (currentIndex + 1) % queue.length;
     if (state.repeat == PlayRepeatMode.off &&
         currentIndex == queue.length - 1) {
-      state = state.copyWith(isPlaying: false, position: state.duration);
+      state = state.copyWith(
+        isPlaying: false,
+        isBuffering: false,
+        position: state.duration,
+      );
       return;
     }
-    unawaited(playTrack(queue[nextIndex], queue: queue));
+    _playCandidate(queue[nextIndex], queue, failedTrackIds);
+  }
+
+  /// 失败链回退时跳过已失败曲目；整轮都失败才置暂停，防止无限切歌。
+  void _playCandidate(
+    Track candidate,
+    List<Track> queue,
+    Set<String>? failedTrackIds,
+  ) {
+    final failed = failedTrackIds;
+    if (failed != null && failed.contains(candidate.id)) {
+      final start = queue.indexWhere((item) => item.id == candidate.id);
+      if (start >= 0) {
+        for (var i = 1; i < queue.length; i++) {
+          final alternative = queue[(start + i) % queue.length];
+          if (!failed.contains(alternative.id)) {
+            unawaited(
+              playTrack(alternative, queue: queue, failedTrackIds: failed),
+            );
+            return;
+          }
+        }
+      }
+      state = state.copyWith(
+        isPlaying: false,
+        isBuffering: false,
+        errorMessage: '队列中的曲目均无法播放',
+      );
+      return;
+    }
+    unawaited(playTrack(candidate, queue: queue, failedTrackIds: failed));
   }
 
   void previous() {
