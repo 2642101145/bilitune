@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../../core/platform/taskbar_hotzone.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_dimens.dart';
 import '../../core/theme/app_typography.dart';
@@ -91,6 +92,7 @@ class _ImmersivePlayerState extends ConsumerState<ImmersivePlayer> {
   Timer? _hideControlsTimer;
   bool _isFullscreen = false;
   bool _restoreFullscreenOnClose = false;
+  DesktopTaskbarPeek? _taskbarPeek;
 
   @override
   void initState() {
@@ -101,6 +103,9 @@ class _ImmersivePlayerState extends ConsumerState<ImmersivePlayer> {
   @override
   void dispose() {
     _hideControlsTimer?.cancel();
+    unawaited(
+      _taskbarPeek?.stop(restoreFull: false) ?? Future<void>.value(),
+    );
     if (_restoreFullscreenOnClose) {
       unawaited(windowManager.setFullScreen(false).catchError((_) {}));
     }
@@ -123,17 +128,30 @@ class _ImmersivePlayerState extends ConsumerState<ImmersivePlayer> {
       }
       _restoreFullscreenOnClose = true;
       setState(() => _isFullscreen = true);
+      unawaited(_startTaskbarPeek());
     } catch (_) {}
+  }
+
+  Future<void> _startTaskbarPeek() async {
+    final peek = DesktopTaskbarPeek();
+    _taskbarPeek = peek;
+    await peek.start();
   }
 
   Future<void> _toggleFullscreen() async {
     if (!Platform.isWindows) return;
     final next = !_isFullscreen;
     try {
+      if (!next) {
+        // 退出全屏时由原生层还原窗口，探测模块不要再 setBounds。
+        await _taskbarPeek?.stop(restoreFull: false);
+        _taskbarPeek = null;
+      }
       await windowManager.setFullScreen(next);
       if (!mounted) return;
       _restoreFullscreenOnClose = next;
       setState(() => _isFullscreen = next);
+      if (next) unawaited(_startTaskbarPeek());
     } catch (_) {}
   }
 
