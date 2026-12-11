@@ -1,4 +1,7 @@
+import 'dart:io' show Platform;
+
 import 'package:bilitune/core/audio/equalizer_filter.dart';
+import 'package:bilitune/core/platform/single_instance.dart';
 import 'package:bilitune/core/network/bili_cookie_store.dart';
 import 'package:bilitune/data/models/models.dart';
 import 'package:bilitune/data/services/github_release_service.dart';
@@ -162,6 +165,25 @@ void main() {
       expect(restored.equalizerGains.length, equalizerFrequencies.length);
       expect(restored.equalizerGains.first, 3);
       expect(restored.equalizerGains.last, equalizerGainMax);
+    });
+  });
+
+  group('WindowsSingleInstance', () {
+    test('lock port stays exclusive until released', () async {
+      await WindowsSingleInstance.releaseForTest();
+
+      final first = await WindowsSingleInstance.acquire();
+      if (!Platform.isWindows) {
+        expect(first, isNull);
+        return;
+      }
+
+      expect(first, isNotNull);
+      expect(await WindowsSingleInstance.acquire(), isNull);
+
+      await WindowsSingleInstance.releaseForTest();
+      expect(await WindowsSingleInstance.acquire(), isNotNull);
+      await WindowsSingleInstance.releaseForTest();
     });
   });
 

@@ -1,4 +1,4 @@
-import 'dart:io' show Platform;
+import 'dart:io' show Platform, exit;
 
 import 'package:media_kit/media_kit.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +8,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
 import 'core/platform/notification_permission.dart';
+import 'core/platform/single_instance.dart';
 import 'core/platform/system_media_controls.dart';
 import 'core/platform/windows_hotkeys.dart';
 import 'data/local/app_local_store.dart';
@@ -15,6 +16,15 @@ import 'state/providers.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Windows 单实例：抢不到锁说明已有实例在运行，直接退出，避免抢占播放器/媒体控制。
+  // 锁对象必须持有到进程结束，不能局部释放。
+  if (Platform.isWindows &&
+      await WindowsSingleInstance.acquire() == null) {
+    WindowsSingleInstance.focusRunningInstance();
+    exit(0);
+  }
+
   MediaKit.ensureInitialized();
   await SystemMediaControls.instance.initialize();
   await NotificationPermission.requestIfNeeded();
