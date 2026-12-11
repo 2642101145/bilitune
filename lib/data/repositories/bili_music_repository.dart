@@ -316,19 +316,56 @@ class BiliMusicRepository {
     int pageSize = 20,
     String order = 'mtime',
     String? keyword,
+    bool fetchAll = true,
   }) async {
-    final data = await _api.favoriteFolderItems(
-      mediaId: mediaId,
-      page: page,
-      pageSize: pageSize,
-      order: order,
-      keyword: keyword,
-    );
-    final items = _extractList(data['medias'] ?? data['list'] ?? data['items']);
-    return items
-        .whereType<Map>()
-        .map((item) => _trackFromFavMedia(Map<String, dynamic>.from(item)))
-        .toList(growable: false);
+    final safePageSize = pageSize < 1 ? 20 : pageSize;
+    final tracks = <Track>[];
+    final seenIds = <String>{};
+    var currentPage = page < 1 ? 1 : page;
+    var loadedRaw = 0;
+    var fetchedPages = 0;
+
+    while (fetchedPages < _favoriteFolderMaxPages) {
+      final data = await _api.favoriteFolderItems(
+        mediaId: mediaId,
+        page: currentPage,
+        pageSize: safePageSize,
+        order: order,
+        keyword: keyword,
+      );
+      fetchedPages++;
+
+      final items = _extractList(
+        data['medias'] ?? data['list'] ?? data['items'],
+      );
+      final pageTracks = items
+          .whereType<Map>()
+          .map((item) => _trackFromFavMedia(Map<String, dynamic>.from(item)))
+          .toList(growable: false);
+
+      for (final track in pageTracks) {
+        final key = track.bvid ?? track.aid?.toString() ?? track.id;
+        if (seenIds.add(key)) tracks.add(track);
+      }
+      loadedRaw += pageTracks.length;
+
+      if (!fetchAll || pageTracks.isEmpty) break;
+      if (!_favoriteFolderHasMore(
+        data: data,
+        itemsOnPage: pageTracks.length,
+        pageSize: safePageSize,
+        loadedTotal: loadedRaw,
+      )) {
+        break;
+      }
+
+      final pageInfo = data['page_info'];
+      final next = data['next'] ?? (pageInfo is Map ? pageInfo['next'] : null);
+      final nextPage = next is num ? next.toInt() : currentPage + 1;
+      currentPage = nextPage > currentPage ? nextPage : currentPage + 1;
+    }
+
+    return tracks;
   }
 
   Future<List<Track>> historyTracks({
@@ -1353,6 +1390,43 @@ class BiliMusicRepository {
     }
     return const <Object?>[];
   }
+}
+
+/// 收藏夹详情最多翻多少页，防止接口异常时无限请求。
+const int _favoriteFolderMaxPages = 50;
+
+/// 判断收藏夹详情是否还有下一页。
+///
+/// B 站接口不同版本可能返回 bool 或 0/1 的 has_more，并可能带 next 与
+/// info.media_count。这里按「明确结束 > 总数到达 > 本页未满 > 有下一页」
+/// 的优先级判断，避免多请求一页或在字段缺失时死循环。
+bool _favoriteFolderHasMore({
+  required Map<String, dynamic> data,
+  required int itemsOnPage,
+  required int pageSize,
+  required int loadedTotal,
+}) {
+  final pageInfo = data['page_info'];
+  final rawHasMore = data['has_more'] ??
+      (pageInfo is Map ? pageInfo['has_more'] : null);
+  if (rawHasMore == false || rawHasMore == 0 || rawHasMore == 'false') {
+    return false;
+  }
+
+  final info = data['info'];
+  final mediaCount = info is Map
+      ? info['media_count']
+      : (pageInfo is Map ? pageInfo['count'] : null);
+  if (mediaCount is num && loadedTotal >= mediaCount.toInt()) return false;
+
+  if (itemsOnPage < pageSize) return false;
+
+  final next = data['next'] ?? (pageInfo is Map ? pageInfo['next'] : null);
+  final hasNextPage = next is num && next.toInt() > 0;
+  return rawHasMore == true ||
+      rawHasMore == 1 ||
+      rawHasMore == 'true' ||
+      hasNextPage;
 }
 
 const _audioQualitySort = <int>[

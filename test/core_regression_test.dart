@@ -3,7 +3,10 @@ import 'dart:io' show Platform;
 import 'package:bilitune/core/audio/equalizer_filter.dart';
 import 'package:bilitune/core/platform/single_instance.dart';
 import 'package:bilitune/core/network/bili_cookie_store.dart';
+import 'package:bilitune/core/network/bili_wbi_signer.dart';
 import 'package:bilitune/data/models/models.dart';
+import 'package:bilitune/data/repositories/bili_music_repository.dart';
+import 'package:bilitune/data/services/bili_api_service.dart';
 import 'package:bilitune/data/services/github_release_service.dart';
 import 'package:bilitune/state/providers.dart';
 import 'package:dio/dio.dart';
@@ -208,6 +211,118 @@ void main() {
       expect(parts[3], contains('f=250'));
       expect(parts[3], contains('g=4.0'));
       expect(buildEqualizerAf(const <double>[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), isEmpty);
+    });
+  });
+
+  group('BiliMusicRepository.favoriteFolderTracks', () {
+    Map<int, Map<String, dynamic>> buildPages({int totalPages = 3}) {
+      final pages = <int, Map<String, dynamic>>{};
+      for (var p = 1; p <= totalPages; p++) {
+        final items = <Map<String, dynamic>>[];
+        for (var i = 0; i < 20; i++) {
+          final index = (p - 1) * 20 + i;
+          items.add(<String, dynamic>{
+            'bvid': 'BV${index.toString().padLeft(9, '0')}',
+            'id': index + 1,
+            'title': 'Track $index',
+          });
+        }
+        if (p == 2) {
+          // 模拟翻页边界重复，验证去重。
+          items[0] = <String, dynamic>{
+            'bvid': 'BV${19.toString().padLeft(9, '0')}',
+            'id': 20,
+            'title': 'Dup',
+          };
+        }
+        pages[p] = <String, dynamic>{
+          'medias': items,
+          'has_more': p < totalPages ? 1 : 0,
+          'next': p < totalPages ? p + 1 : 0,
+          'info': <String, dynamic>{'media_count': totalPages * 20},
+        };
+      }
+      return pages;
+    }
+
+    BiliMusicRepository repositoryWith(
+      Map<int, Map<String, dynamic>> pages,
+      List<int> requestedPages,
+    ) {
+      final dio = Dio();
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            final pn =
+                int.tryParse(options.uri.queryParameters['pn'] ?? '') ?? 1;
+            requestedPages.add(pn);
+            handler.resolve(
+              Response<dynamic>(
+                requestOptions: options,
+                statusCode: 200,
+                data: <String, dynamic>{
+                  'code': 0,
+                  'data': pages[pn] ??
+                      <String, dynamic>{'medias': <dynamic>[]},
+                },
+              ),
+            );
+          },
+        ),
+      );
+      return BiliMusicRepository(
+        BiliApiService(
+          dio,
+          BiliCookieStore(SharedPreferencesAsync()),
+          BiliWbiSigner(dio),
+        ),
+      );
+    }
+
+    test('loads all pages, keeps order and de-duplicates overlaps', () async {
+      final requested = <int>[];
+      final repo = repositoryWith(buildPages(), requested);
+
+      final tracks = await repo.favoriteFolderTracks(42);
+
+      expect(requested, <int>[1, 2, 3]);
+      expect(tracks.length, 59);
+      expect(tracks.first.title, 'Track 0');
+      expect(tracks.last.title, 'Track 59');
+      expect(tracks.map((track) => track.bvid).toSet().length, 59);
+    });
+
+    test('fetchAll false keeps the legacy single-page behaviour', () async {
+      final requested = <int>[];
+      final repo = repositoryWith(buildPages(), requested);
+
+      final tracks = await repo.favoriteFolderTracks(42, fetchAll: false);
+
+      expect(requested, <int>[1]);
+      expect(tracks.length, 20);
+    });
+
+    test('reads has_more from page_info when the API nests pagination', () async {
+      final nestedPages = buildPages().map(
+        (page, data) => MapEntry<int, Map<String, dynamic>>(
+          page,
+          <String, dynamic>{
+            'medias': data['medias'],
+            'page_info': <String, dynamic>{
+              'has_more': data['has_more'],
+              'next': data['next'],
+              'count': 60,
+            },
+          },
+        ),
+      );
+      final requested = <int>[];
+      final repo = repositoryWith(nestedPages, requested);
+
+      final tracks = await repo.favoriteFolderTracks(42);
+
+      expect(requested, <int>[1, 2, 3]);
+      expect(tracks.length, 59);
     });
   });
 }
