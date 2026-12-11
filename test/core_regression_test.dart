@@ -1,3 +1,4 @@
+import 'package:bilitune/core/audio/equalizer_filter.dart';
 import 'package:bilitune/core/network/bili_cookie_store.dart';
 import 'package:bilitune/data/models/models.dart';
 import 'package:bilitune/data/services/github_release_service.dart';
@@ -109,6 +110,40 @@ void main() {
             .immersiveFullscreen,
         isFalse,
       );
+    });
+
+    test('persists and clamps equalizer settings', () {
+      final gains = List<double>.filled(equalizerFrequencies.length, 20);
+      gains[0] = 3;
+      final settings = PlaybackSettings(
+        equalizerEnabled: true,
+        equalizerPreset: EqualizerPreset.custom,
+        equalizerGains: gains,
+      );
+
+      final restored = PlaybackSettings.fromJson(settings.toJson());
+      expect(restored.equalizerEnabled, isTrue);
+      expect(restored.equalizerPreset, EqualizerPreset.custom);
+      expect(restored.equalizerGains.length, equalizerFrequencies.length);
+      expect(restored.equalizerGains.first, 3);
+      expect(restored.equalizerGains.last, equalizerGainMax);
+    });
+  });
+
+  group('EqualizerFilter', () {
+    test('builds one equalizer band per ISO frequency', () {
+      final gains = List<double>.filled(equalizerFrequencies.length, 0);
+      gains[3] = 4;
+
+      final af = buildEqualizerAf(gains);
+      final parts = af.split(',');
+
+      expect(af, startsWith('lavfi=['));
+      expect(af, endsWith(']'));
+      expect(parts.length, equalizerFrequencies.length);
+      expect(parts[3], contains('f=250'));
+      expect(parts[3], contains('g=4.0'));
+      expect(buildEqualizerAf(const <double>[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), isEmpty);
     });
   });
 }

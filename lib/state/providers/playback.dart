@@ -155,6 +155,26 @@ class PlaybackState {
   }
 }
 
+bool _sameEqualizerGains(List<double>? left, List<double>? right) {
+  if (left == null || right == null) return left == right;
+  if (left.length != right.length) return false;
+  for (var i = 0; i < left.length; i++) {
+    if ((left[i] - right[i]).abs() > 0.01) return false;
+  }
+  return true;
+}
+
+bool _shouldBypassEqualizer(BiliPlaybackSource? source) {
+  if (source == null) return false;
+  if (source.isLossless) return true;
+  final codecs = source.codecs?.toLowerCase() ?? '';
+  final mimeType = source.mimeType?.toLowerCase() ?? '';
+  const riskyTokens = <String>['flac', 'dolby', 'e-ac-3', 'ec-3', 'ac-3', 'dts'];
+  return riskyTokens.any(
+    (token) => codecs.contains(token) || mimeType.contains(token),
+  );
+}
+
 class PlaybackNotifier extends Notifier<PlaybackState> {
   /// 音源解析失败时的退避间隔：首次 + 2 次重试 = 最多 3 次尝试。
   static const _sourceRetryDelays = <Duration>[
@@ -178,7 +198,15 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     final initial =
         ref.read(playbackBootstrapProvider) ?? const PlaybackState();
     ref.listen<PlaybackSettings>(playbackSettingsProvider, (previous, next) {
-      if (previous?.playbackSpeed != next.playbackSpeed) {
+      final audioSettingsChanged =
+          previous?.playbackSpeed != next.playbackSpeed ||
+          previous?.equalizerEnabled != next.equalizerEnabled ||
+          previous?.equalizerPreset != next.equalizerPreset ||
+          !_sameEqualizerGains(
+            previous?.equalizerGains,
+            next.equalizerGains,
+          );
+      if (audioSettingsChanged) {
         unawaited(_applyPlaybackSettings(next));
       }
     });
@@ -361,9 +389,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       final cacheDirectory = await _managedCacheDirectory();
       await platform.setProperty('cache-dir', cacheDirectory.path);
     } catch (_) {}
-    try {
-      await platform.setProperty('af', '');
-    } catch (_) {}
+    await _applyEqualizer(ref.read(playbackSettingsProvider));
   }
 
   Future<void> _applyPlaybackSettings(PlaybackSettings settings) async {
@@ -372,6 +398,23 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     try {
       await player.setRate(settings.playbackSpeed);
     } catch (_) {}
+    await _applyEqualizer(settings);
+  }
+
+  Future<void> _applyEqualizer(PlaybackSettings settings) async {
+    final player = _player;
+    final platform = player?.platform;
+    if (platform is! mk.NativePlayer) return;
+
+    final af = settings.equalizerEnabled &&
+            !_shouldBypassEqualizer(state.source)
+        ? buildEqualizerAf(settings.equalizerGains)
+        : '';
+    try {
+      await platform.setProperty('af', af);
+    } catch (error) {
+      debugPrint('BiliTune apply equalizer failed: $error');
+    }
   }
 
   Future<void> _tryBackupSource() async {
@@ -501,6 +544,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
           isBuffering: false,
           errorMessage: null,
         );
+        await _applyEqualizer(ref.read(playbackSettingsProvider));
         return;
       } catch (error) {
         lastError = error;

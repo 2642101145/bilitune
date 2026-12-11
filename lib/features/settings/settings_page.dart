@@ -7,6 +7,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/audio/equalizer_filter.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_dimens.dart';
 import '../../core/theme/app_typography.dart';
@@ -143,6 +144,56 @@ class SettingsPage extends ConsumerWidget {
                   .read(playbackSettingsProvider.notifier)
                   .setHistoryLimit(value),
             ),
+          ],
+        ),
+        _Section(
+          title: '均衡器',
+          children: [
+            const _SectionNote(
+              text: '基于 libmpv 的 10 段 EQ；FLAC / Dolby 等无损音源会自动旁路以避免兼容问题。',
+            ),
+            _SwitchTile(
+              icon: Icons.equalizer_rounded,
+              title: '启用均衡器',
+              subtitle: '开启后按预设或自定义频段处理当前音频输出',
+              value: playbackSettings.equalizerEnabled,
+              onChanged: (value) => ref
+                  .read(playbackSettingsProvider.notifier)
+                  .setEqualizerEnabled(value),
+            ),
+            if (playbackSettings.equalizerEnabled) ...[
+              _DropdownTile<EqualizerPreset>(
+                icon: Icons.tune_rounded,
+                title: '均衡器预设',
+                subtitle: '选择预设后会覆盖当前 10 段增益',
+                value: playbackSettings.equalizerPreset,
+                values: EqualizerPreset.values,
+                labelFor: (value) => value.label,
+                onChanged: (value) => ref
+                    .read(playbackSettingsProvider.notifier)
+                    .setEqualizerPreset(value),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.s4,
+                  AppSpacing.s2,
+                  AppSpacing.s4,
+                  AppSpacing.s4,
+                ),
+                child: Column(
+                  children: [
+                    for (var i = 0; i < equalizerFrequencies.length; i++)
+                      _EqualizerBandSlider(
+                        frequency: equalizerFrequencies[i],
+                        gain: playbackSettings.equalizerGains[i],
+                        onChangedEnd: (value) => ref
+                            .read(playbackSettingsProvider.notifier)
+                            .setEqualizerBand(i, value),
+                      ),
+                  ],
+                ),
+              ),
+            ],
           ],
         ),
         _Section(
@@ -1263,6 +1314,84 @@ class _CookieLoginDialogState extends ConsumerState<CookieLoginDialog> {
     if (!mounted) return;
     final signedIn = ref.read(authProvider).isSignedIn;
     if (signedIn) Navigator.of(context).pop();
+  }
+}
+
+String _equalizerFrequencyLabel(int frequency) {
+  return frequency >= 1000 ? '${frequency ~/ 1000}k' : '$frequency';
+}
+
+String _equalizerGainLabel(double gain) {
+  final sign = gain > 0 ? '+' : '';
+  return '$sign${gain.toStringAsFixed(1)} dB';
+}
+
+class _EqualizerBandSlider extends StatefulWidget {
+  const _EqualizerBandSlider({
+    required this.frequency,
+    required this.gain,
+    required this.onChangedEnd,
+  });
+
+  final int frequency;
+  final double gain;
+  final ValueChanged<double> onChangedEnd;
+
+  @override
+  State<_EqualizerBandSlider> createState() => _EqualizerBandSliderState();
+}
+
+class _EqualizerBandSliderState extends State<_EqualizerBandSlider> {
+  late double _value = widget.gain;
+  bool _dragging = false;
+
+  @override
+  void didUpdateWidget(covariant _EqualizerBandSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_dragging && oldWidget.gain != widget.gain) {
+      _value = widget.gain;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Row(
+      children: [
+        SizedBox(
+          width: 44,
+          child: Text(
+            _equalizerFrequencyLabel(widget.frequency),
+            style: AppTypography.caption.copyWith(color: colors.textSecondary),
+          ),
+        ),
+        Expanded(
+          child: Slider(
+            value: _value,
+            min: equalizerGainMin,
+            max: equalizerGainMax,
+            divisions: 48,
+            label: _equalizerGainLabel(_value),
+            activeColor: colors.brand,
+            inactiveColor: colors.bgHighlight,
+            onChangeStart: (_) => _dragging = true,
+            onChanged: (value) => setState(() => _value = value),
+            onChangeEnd: (value) {
+              _dragging = false;
+              widget.onChangedEnd(value);
+            },
+          ),
+        ),
+        SizedBox(
+          width: 64,
+          child: Text(
+            _equalizerGainLabel(_value),
+            textAlign: TextAlign.end,
+            style: AppTypography.caption.copyWith(color: colors.textSecondary),
+          ),
+        ),
+      ],
+    );
   }
 }
 

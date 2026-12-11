@@ -10,6 +10,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/audio/equalizer_filter.dart';
 import '../core/network/bili_cookie_store.dart';
 import '../core/network/bili_dio.dart';
 import '../core/platform/app_installer.dart';

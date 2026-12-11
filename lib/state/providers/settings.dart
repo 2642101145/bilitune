@@ -96,6 +96,9 @@ class PlaybackSettings {
     this.lyricsSourcePreference = LyricsSourcePreference.auto,
     this.immersiveDefaultTheme = ImmersiveThemePreference.standard,
     this.immersiveFullscreen = false,
+    this.equalizerEnabled = false,
+    this.equalizerPreset = EqualizerPreset.flat,
+    this.equalizerGains = const <double>[0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     this.historyLimit = 100,
   });
 
@@ -104,6 +107,9 @@ class PlaybackSettings {
   final LyricsSourcePreference lyricsSourcePreference;
   final ImmersiveThemePreference immersiveDefaultTheme;
   final bool immersiveFullscreen;
+  final bool equalizerEnabled;
+  final EqualizerPreset equalizerPreset;
+  final List<double> equalizerGains;
   final int historyLimit;
 
   PlaybackSettings copyWith({
@@ -112,6 +118,9 @@ class PlaybackSettings {
     LyricsSourcePreference? lyricsSourcePreference,
     ImmersiveThemePreference? immersiveDefaultTheme,
     bool? immersiveFullscreen,
+    bool? equalizerEnabled,
+    EqualizerPreset? equalizerPreset,
+    List<double>? equalizerGains,
     int? historyLimit,
   }) {
     return PlaybackSettings(
@@ -122,6 +131,11 @@ class PlaybackSettings {
       immersiveDefaultTheme:
           immersiveDefaultTheme ?? this.immersiveDefaultTheme,
       immersiveFullscreen: immersiveFullscreen ?? this.immersiveFullscreen,
+      equalizerEnabled: equalizerEnabled ?? this.equalizerEnabled,
+      equalizerPreset: equalizerPreset ?? this.equalizerPreset,
+      equalizerGains: equalizerGains == null
+          ? this.equalizerGains
+          : List<double>.from(equalizerGains),
       historyLimit: historyLimit ?? this.historyLimit,
     );
   }
@@ -133,6 +147,9 @@ class PlaybackSettings {
       'lyricsSourcePreference': lyricsSourcePreference.name,
       'immersiveDefaultTheme': immersiveDefaultTheme.name,
       'immersiveFullscreen': immersiveFullscreen,
+      'equalizerEnabled': equalizerEnabled,
+      'equalizerPreset': equalizerPreset.name,
+      'equalizerGains': equalizerGains,
       'historyLimit': historyLimit,
     };
   }
@@ -156,6 +173,13 @@ class PlaybackSettings {
         ImmersiveThemePreference.standard,
       ),
       immersiveFullscreen: json['immersiveFullscreen'] == true,
+      equalizerEnabled: json['equalizerEnabled'] == true,
+      equalizerPreset: _enumFromName(
+        EqualizerPreset.values,
+        json['equalizerPreset'],
+        EqualizerPreset.flat,
+      ),
+      equalizerGains: normalizeEqualizerGains(json['equalizerGains']),
       historyLimit: _clampHistoryLimit(json['historyLimit']),
     );
   }
@@ -318,6 +342,25 @@ class PlaybackSettingsNotifier extends Notifier<PlaybackSettings> {
 
   Future<void> setImmersiveFullscreen(bool value) =>
       _update(state.copyWith(immersiveFullscreen: value));
+
+  Future<void> setEqualizerEnabled(bool value) =>
+      _update(state.copyWith(equalizerEnabled: value));
+
+  Future<void> setEqualizerPreset(EqualizerPreset value) => _update(
+    state.copyWith(
+      equalizerPreset: value,
+      equalizerGains: equalizerPresetGains(value),
+    ),
+  );
+
+  Future<void> setEqualizerBand(int index, double value) async {
+    if (index < 0 || index >= equalizerFrequencies.length) return;
+    final gains = List<double>.from(state.equalizerGains);
+    gains[index] = clampEqualizerGain(value);
+    await _update(
+      state.copyWith(equalizerPreset: EqualizerPreset.custom, equalizerGains: gains),
+    );
+  }
 
   Future<void> setHistoryLimit(int value) async {
     final limit = _clampHistoryLimit(value);
