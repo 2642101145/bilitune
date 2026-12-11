@@ -93,6 +93,24 @@ class Sidebar extends ConsumerWidget {
                   ),
                   const _RefreshPlaylistButton(collapsed: false),
                   Tooltip(
+                    message: '恢复隐藏的歌单',
+                    child: IconButton(
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 24,
+                        minHeight: 24,
+                      ),
+                      iconSize: 18,
+                      onPressed: () => context.push('/hidden-folders'),
+                      icon: Icon(
+                        Icons.restore_from_trash_outlined,
+                        size: 18,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ),
+                  Tooltip(
                     message: auth.isSignedIn ? '新建歌单' : '登录同步',
                     child: IconButton(
                       visualDensity: VisualDensity.compact,

@@ -1,6 +1,19 @@
 part of '../providers.dart';
 
 @immutable
+class HiddenFoldersResult {
+  const HiddenFoldersResult({
+    required this.folders,
+    required this.missingIds,
+  });
+
+  final List<BiliFavoriteFolder> folders;
+  final List<int> missingIds;
+
+  bool get isEmpty => folders.isEmpty && missingIds.isEmpty;
+}
+
+@immutable
 class LibraryState {
   const LibraryState({
     this.folders = const <BiliFavoriteFolder>[],
@@ -329,8 +342,63 @@ class LibraryNotifier extends Notifier<LibraryState> {
   }
 
   Future<void> unhideFavoriteFolder(int mediaId) async {
+    await unhideFavoriteFolders(<int>[mediaId]);
+  }
+
+  /// 读取隐藏歌单：本地只存了 mediaId，需要向 B 站重新拉取当前账号的全部
+  /// 收藏夹，与隐藏 ID 取交集才能拿到标题/封面。已删除或换号的隐藏项会作为
+  /// 失效 ID 返回，供 UI 提供「移除记录」而不是错误地当作可恢复歌单。
+  Future<HiddenFoldersResult> loadHiddenFolders() async {
     final local = ref.read(appLocalStoreProvider);
-    final hidden = (await local.readHiddenFolderIds()).toSet()..remove(mediaId);
+    final hiddenIds = (await local.readHiddenFolderIds()).toSet();
+    if (hiddenIds.isEmpty) {
+      return const HiddenFoldersResult(folders: <BiliFavoriteFolder>[], missingIds: <int>[]);
+    }
+
+    final auth = ref.read(authProvider);
+    final mid = auth.credential?.mid ?? auth.account?.mid;
+    if (mid == null) {
+      // 未登录拿不到收藏夹名称，全部按失效处理，仍允许清理记录。
+      return HiddenFoldersResult(
+        folders: const <BiliFavoriteFolder>[],
+        missingIds: hiddenIds.toList(growable: false)..sort(),
+      );
+    }
+
+    try {
+      final all = await ref.read(biliMusicRepositoryProvider).favoriteFolders(mid);
+      final byId = <int, BiliFavoriteFolder>{
+        for (final folder in all) folder.mediaId: folder,
+      };
+      final folders = <BiliFavoriteFolder>[];
+      final missingIds = <int>[];
+      for (final id in hiddenIds) {
+        final folder = byId[id];
+        if (folder == null) {
+          missingIds.add(id);
+        } else {
+          folders.add(folder);
+        }
+      }
+      folders.sort((a, b) => a.mediaId.compareTo(b.mediaId));
+      missingIds.sort();
+      return HiddenFoldersResult(
+        folders: List<BiliFavoriteFolder>.unmodifiable(folders),
+        missingIds: List<int>.unmodifiable(missingIds),
+      );
+    } catch (_) {
+      // 网络失败时不把已隐藏项误标成失效，保留 ID 让下次重试还能恢复。
+      rethrow;
+    }
+  }
+
+  /// 批量恢复：一次写回本地存储并重建一次，避免逐条恢复时反复 _bootstrap
+  /// 造成的竞态和无谓网络请求。
+  Future<void> unhideFavoriteFolders(List<int> mediaIds) async {
+    if (mediaIds.isEmpty) return;
+    final local = ref.read(appLocalStoreProvider);
+    final hidden = (await local.readHiddenFolderIds()).toSet();
+    hidden.removeAll(mediaIds);
     await local.saveHiddenFolderIds(hidden.toList(growable: false)..sort());
     await _bootstrap();
   }

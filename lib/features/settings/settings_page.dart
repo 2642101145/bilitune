@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -195,6 +196,17 @@ class SettingsPage extends ConsumerWidget {
                 ),
               ),
             ],
+          ],
+        ),
+        _Section(
+          title: '歌单',
+          children: [
+            _NavTile(
+              icon: Icons.restore_from_trash_outlined,
+              title: '恢复隐藏的歌单',
+              value: '查看并恢复',
+              onTap: () => context.push('/hidden-folders'),
+            ),
           ],
         ),
         _Section(

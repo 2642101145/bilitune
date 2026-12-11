@@ -128,6 +128,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                     : () => context.go('/settings'),
                 onSelect: _selectPlaylist,
                 onHideFolder: (playlist) => _hidePlaylist(context, playlist),
+                onRestoreHidden: () => context.push('/hidden-folders'),
               ),
               const SizedBox(height: AppSpacing.s6),
               playlistDetail,
@@ -274,6 +275,7 @@ class _PlaylistList extends StatelessWidget {
     required this.onCreate,
     required this.onSelect,
     required this.onHideFolder,
+    required this.onRestoreHidden,
   });
 
   final List<_PlaylistViewData> playlists;
@@ -283,6 +285,7 @@ class _PlaylistList extends StatelessWidget {
   final VoidCallback onCreate;
   final void Function(_PlaylistViewData playlist) onSelect;
   final void Function(_PlaylistViewData playlist) onHideFolder;
+  final VoidCallback onRestoreHidden;
 
   @override
   Widget build(BuildContext context) {
@@ -305,6 +308,14 @@ class _PlaylistList extends StatelessWidget {
                       color: colors.textPrimary,
                       fontWeight: FontWeight.w700,
                     ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: '恢复隐藏的歌单',
+                  onPressed: onRestoreHidden,
+                  icon: Icon(
+                    Icons.restore_from_trash_outlined,
+                    color: colors.textSecondary,
                   ),
                 ),
                 IconButton(

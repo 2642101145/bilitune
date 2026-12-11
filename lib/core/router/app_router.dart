@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/downloads/downloads_page.dart';
 import '../../features/discover/discover_page.dart';
+import '../../features/library/hidden_folders_page.dart';
 import '../../features/library/library_page.dart';
 import '../../features/search/search_page.dart';
 import '../../features/settings/settings_page.dart';
@@ -123,6 +124,11 @@ class SafeBackButtonDispatcher extends RootBackButtonDispatcher {
 final GoRouter appRouter = GoRouter(
   initialLocation: '/discover',
   routes: <RouteBase>[
+    // 恢复隐藏歌单是 push 出来的独立全屏页，自带 Scaffold，不放进 shell 分支。
+    GoRoute(
+      path: '/hidden-folders',
+      builder: (_, _) => const HiddenFoldersPage(),
+    ),
     StatefulShellRoute.indexedStack(
       builder: (context, state, navigationShell) =>
           AppShell(navigationShell: navigationShell),
