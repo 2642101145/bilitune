@@ -1458,35 +1458,51 @@ class _NavTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return ListTile(
-      leading: Icon(icon, color: colors.textSecondary),
-      title: Text(
-        title,
-        style: AppTypography.body.copyWith(color: colors.textPrimary),
-      ),
-      trailing:
-          trailing ??
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (value != null)
-                Flexible(
-                  child: Text(
-                    value!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.caption.copyWith(
-                      color: colors.textSecondary,
-                    ),
-                  ),
-                ),
-              if (onTap != null) ...[
-                const SizedBox(width: AppSpacing.s2),
-                Icon(Icons.chevron_right_rounded, color: colors.textTertiary),
-              ],
-            ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // ListTile 把 trailing 放进宽松宽度约束里；若 value 直接用 Flexible +
+        // 长路径，内部 Row 会撑到文本固有宽度，把 title 挤成竖排。给 value 区域
+        // 设上限，保证标题始终有横向排布的空间。
+        final valueMaxWidth = (constraints.maxWidth * 0.45)
+            .clamp(72.0, 320.0)
+            .toDouble();
+        return ListTile(
+          leading: Icon(icon, color: colors.textSecondary),
+          title: Text(
+            title,
+            style: AppTypography.body.copyWith(color: colors.textPrimary),
           ),
-      onTap: onTap,
+          trailing:
+              trailing ??
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: valueMaxWidth),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (value != null)
+                      Flexible(
+                        child: Text(
+                          value!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.caption.copyWith(
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    if (onTap != null) ...[
+                      const SizedBox(width: AppSpacing.s2),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        color: colors.textTertiary,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+          onTap: onTap,
+        );
+      },
     );
   }
 }
