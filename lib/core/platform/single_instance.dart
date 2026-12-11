@@ -17,7 +17,9 @@ class WindowsSingleInstance {
   static ServerSocket? _lock;
 
   /// 尝试抢锁。成功返回锁对象（调用方需持有），失败返回 null。
-  static Future<ServerSocket?> acquire() async {
+  ///
+  /// [port] 仅供测试注入独立端口，生产路径使用默认 [lockPort]。
+  static Future<ServerSocket?> acquire({int port = lockPort}) async {
     if (!Platform.isWindows) return null;
     // 已持有锁视为抢占失败：无论是本进程重入，还是已有进程占用端口。
     if (_lock != null) return null;
@@ -25,7 +27,7 @@ class WindowsSingleInstance {
     try {
       _lock = await ServerSocket.bind(
         InternetAddress.loopbackIPv4,
-        lockPort,
+        port,
         shared: false,
       );
       return _lock;

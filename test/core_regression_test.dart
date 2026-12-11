@@ -170,19 +170,26 @@ void main() {
 
   group('WindowsSingleInstance', () {
     test('lock port stays exclusive until released', () async {
+      const testPort = 47629;
       await WindowsSingleInstance.releaseForTest();
 
-      final first = await WindowsSingleInstance.acquire();
+      final first = await WindowsSingleInstance.acquire(port: testPort);
       if (!Platform.isWindows) {
         expect(first, isNull);
         return;
       }
 
       expect(first, isNotNull);
-      expect(await WindowsSingleInstance.acquire(), isNull);
+      expect(
+        await WindowsSingleInstance.acquire(port: testPort),
+        isNull,
+      );
 
       await WindowsSingleInstance.releaseForTest();
-      expect(await WindowsSingleInstance.acquire(), isNotNull);
+      expect(
+        await WindowsSingleInstance.acquire(port: testPort),
+        isNotNull,
+      );
       await WindowsSingleInstance.releaseForTest();
     });
   });

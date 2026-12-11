@@ -91,6 +91,7 @@ class Sidebar extends ConsumerWidget {
                       ),
                     ),
                   ),
+                  const _RefreshPlaylistButton(collapsed: false),
                   Tooltip(
                     message: auth.isSignedIn ? '新建歌单' : '登录同步',
                     child: IconButton(
@@ -118,25 +119,31 @@ class Sidebar extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.s2),
               child: Center(
-                child: Tooltip(
-                  message: auth.isSignedIn ? '新建歌单' : '登录同步',
-                  child: IconButton(
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 28,
-                      minHeight: 28,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const _RefreshPlaylistButton(collapsed: true),
+                    Tooltip(
+                      message: auth.isSignedIn ? '新建歌单' : '登录同步',
+                      child: IconButton(
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 28,
+                          minHeight: 28,
+                        ),
+                        iconSize: 18,
+                        onPressed: onCreatePlaylist,
+                        icon: Icon(
+                          auth.isSignedIn
+                              ? Icons.add_rounded
+                              : Icons.login_rounded,
+                          size: 18,
+                          color: colors.textSecondary,
+                        ),
+                      ),
                     ),
-                    iconSize: 18,
-                    onPressed: onCreatePlaylist,
-                    icon: Icon(
-                      auth.isSignedIn
-                          ? Icons.add_rounded
-                          : Icons.login_rounded,
-                      size: 18,
-                      color: colors.textSecondary,
-                    ),
-                  ),
+                  ],
                 ),
               ),
             ),
@@ -258,6 +265,58 @@ class Sidebar extends ConsumerWidget {
       actionLabel: '撤销',
       onAction: () => unawaited(
         ref.read(libraryProvider.notifier).unhideFavoriteFolder(mediaId),
+      ),
+    );
+  }
+}
+
+/// 歌单刷新按钮：复用 LibraryNotifier.refresh()，刷新期间显示进度圈。
+class _RefreshPlaylistButton extends ConsumerStatefulWidget {
+  const _RefreshPlaylistButton({required this.collapsed});
+
+  final bool collapsed;
+
+  @override
+  ConsumerState<_RefreshPlaylistButton> createState() =>
+      _RefreshPlaylistButtonState();
+}
+
+class _RefreshPlaylistButtonState extends ConsumerState<_RefreshPlaylistButton> {
+  bool _isRefreshing = false;
+
+  Future<void> _onRefresh() async {
+    if (_isRefreshing) return;
+    setState(() => _isRefreshing = true);
+    await ref.read(libraryProvider.notifier).refresh();
+    if (mounted) setState(() => _isRefreshing = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final constraint = widget.collapsed ? 28.0 : 24.0;
+    return Tooltip(
+      message: '刷新同步歌单',
+      child: IconButton(
+        visualDensity: VisualDensity.compact,
+        padding: EdgeInsets.zero,
+        constraints: BoxConstraints(minWidth: constraint, minHeight: constraint),
+        iconSize: 18,
+        onPressed: _isRefreshing ? null : _onRefresh,
+        icon: _isRefreshing
+            ? SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: colors.textSecondary,
+                ),
+              )
+            : Icon(
+                Icons.sync_rounded,
+                size: 18,
+                color: colors.textSecondary,
+              ),
       ),
     );
   }
