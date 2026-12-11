@@ -38,9 +38,6 @@ class TopBar extends ConsumerWidget {
               onTap: () => ref.read(sidebarCollapsedProvider.notifier).toggle(),
             ),
           if (collapsed) const SizedBox(width: AppSpacing.s2),
-          _CircleIcon(icon: Icons.chevron_left_rounded, onTap: () {}),
-          const SizedBox(width: AppSpacing.s2),
-          _CircleIcon(icon: Icons.chevron_right_rounded, onTap: () {}),
           Expanded(
             child: Platform.isWindows
                 ? ExcludeSemantics(child: DragToMoveArea(child: Container()))
@@ -66,8 +63,7 @@ class TopBar extends ConsumerWidget {
                 : Icons.dark_mode_outlined,
             onTap: () => ref.read(themeModeProvider.notifier).toggle(),
           ),
-          const SizedBox(width: AppSpacing.s2),
-          _CircleIcon(icon: Icons.notifications_none_rounded, onTap: () {}),
+          // 消息中心暂未实现，图标先保留：Icons.notifications_none_rounded
           if (Platform.isWindows) ...[
             const SizedBox(width: AppSpacing.s3),
             const _WindowControls(),
