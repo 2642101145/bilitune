@@ -36,7 +36,7 @@
 
 ## Getting Started
 ### 非开发者
-前往 [Release](https://github.com/WEP-56/BiliTune/releases) 下载对应设备的安装包。
+前往 [Release](https://github.com/2642101145/bilitune/releases) 下载对应设备的安装包。
 
 - Windows：下载 `BiliTune-*-setup.exe`，按安装向导安装。
 - Android：下载 `BiliTune-*-release.apk`，允许从浏览器或文件管理器安装应用后直接安装。
