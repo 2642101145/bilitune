@@ -4,6 +4,14 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+/// 更新分发使用的仓库。集中定义，避免 API 地址与「关于」页链接不一致。
+class GithubRepositoryConfig {
+  static const owner = '2642101145';
+  static const name = 'bilitune';
+  static const apiBase = 'https://api.github.com/repos/$owner/$name';
+  static const htmlUrl = 'https://github.com/$owner/$name';
+}
+
 class GithubReleaseAsset {
   const GithubReleaseAsset({
     required this.name,
@@ -80,8 +88,7 @@ class GithubReleaseInfo {
 class GithubUpdateService {
   GithubUpdateService(this._dio);
 
-  static const _repositoryApiBase =
-      'https://api.github.com/repos/WEP-56/BiliTune';
+  static const _repositoryApiBase = GithubRepositoryConfig.apiBase;
   static const _updatesFolderName = 'BiliTune';
 
   final Dio _dio;
@@ -115,9 +122,17 @@ class GithubUpdateService {
     return latestTag;
   }
 
+  /// 读取最新正式发布。直接走 /releases/latest，不依赖 tags 列表，
+  /// 这样 fork 仓库里从上游带来的旧 tag 不会干扰更新检测。
   Future<GithubReleaseInfo> fetchLatestRelease() async {
-    final latestTag = await fetchLatestVersionTag();
-    return fetchReleaseByTag(latestTag);
+    final response = await _dio.getUri(
+      Uri.parse('$_repositoryApiBase/releases/latest'),
+    );
+    final data = response.data;
+    if (data is! Map) {
+      throw StateError('Unexpected GitHub response.');
+    }
+    return GithubReleaseInfo.fromJson(Map<String, dynamic>.from(data));
   }
 
   Future<GithubReleaseInfo> fetchReleaseByTag(String tag) async {

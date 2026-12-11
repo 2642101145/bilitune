@@ -78,6 +78,21 @@ void main() {
     });
   });
 
+  group('UpdateRepository', () {
+    test('points to the fork repository, not the upstream one', () {
+      expect(GithubRepositoryConfig.owner, '2642101145');
+      expect(GithubRepositoryConfig.name, 'bilitune');
+      expect(
+        GithubRepositoryConfig.apiBase,
+        'https://api.github.com/repos/2642101145/bilitune',
+      );
+      expect(
+        GithubRepositoryConfig.htmlUrl,
+        'https://github.com/2642101145/bilitune',
+      );
+    });
+  });
+
   group('ReleaseVersion', () {
     test('parses tags with v prefix and build metadata', () {
       expect(ReleaseVersion.parse('v1.2.3+4').toString(), '1.2.3');

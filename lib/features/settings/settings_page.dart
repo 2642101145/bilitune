@@ -18,6 +18,7 @@ import '../../shared/widgets/app_toast.dart';
 import 'web_login_dialog.dart';
 import '../../data/models/models.dart';
 import '../../data/repositories/bili_auth_repository.dart';
+import '../../data/services/github_release_service.dart';
 import '../../state/providers.dart';
 
 class SettingsPage extends ConsumerWidget {
@@ -368,7 +369,7 @@ void showAccountDialog(BuildContext context) {
   showDialog<void>(context: context, builder: (_) => const AccountDialog());
 }
 
-const _githubRepositoryUrl = 'https://github.com/WEP-56/BiliTune';
+const _githubRepositoryUrl = GithubRepositoryConfig.htmlUrl;
 
 String _formatVersionLabel(PackageInfo info) {
   final version = info.version.trim().isEmpty ? '0.0.0' : info.version.trim();
