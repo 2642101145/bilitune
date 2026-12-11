@@ -323,13 +323,15 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       }),
       player.stream.error.listen((message) {
         if (message.isEmpty) return;
-        state = state.copyWith(
-          isPlaying: false,
-          isBuffering: false,
-          errorMessage: message,
-        );
         _bufferingFallbackTimer?.cancel();
         _bufferingFallbackTimer = null;
+        // 解析重试阶段由 playTrack 的 catch 处理，忽略滞后到达的旧错误。
+        if (state.source == null) return;
+        final current = state.track;
+        if (current == null) return;
+        debugPrint('BiliTune stream error, fallback to next track: $message');
+        state = state.copyWith(isBuffering: false, errorMessage: null);
+        _fallbackToNextTrack(<String>{current.id}, message);
       }),
       player.stream.completed.listen((completed) {
         if (!completed) return;
