@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +10,8 @@ import '../../../core/theme/app_dimens.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../data/mock/mock_data.dart';
 import '../../../data/models/models.dart';
+import '../../../shared/widgets/app_toast.dart';
+import '../../../shared/widgets/favorite_folder_dialogs.dart';
 import '../../../state/providers.dart';
 
 class Sidebar extends ConsumerWidget {
@@ -24,7 +28,11 @@ class Sidebar extends ConsumerWidget {
         : AppLayout.sidebarWidth;
     final library = ref.watch(libraryProvider);
     final downloads = ref.watch(downloadQueueProvider);
+    final auth = ref.watch(authProvider);
     final libraryNotifier = ref.read(libraryProvider.notifier);
+    final onCreatePlaylist = auth.isSignedIn
+        ? () => showCreateFavoriteFolderDialog(context)
+        : () => context.go('/settings');
     final folders = library.folders.isEmpty
         ? MockData.libraryFolders
         : library.folders
@@ -70,13 +78,65 @@ class Sidebar extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(
                 AppSpacing.s2,
                 0,
-                AppSpacing.s2,
+                AppSpacing.s1,
                 AppSpacing.s2,
               ),
-              child: Text(
-                '我的歌单',
-                style: AppTypography.overline.copyWith(
-                  color: colors.textTertiary,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '我的歌单',
+                      style: AppTypography.overline.copyWith(
+                        color: colors.textTertiary,
+                      ),
+                    ),
+                  ),
+                  Tooltip(
+                    message: auth.isSignedIn ? '新建歌单' : '登录同步',
+                    child: IconButton(
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 24,
+                        minHeight: 24,
+                      ),
+                      iconSize: 18,
+                      onPressed: onCreatePlaylist,
+                      icon: Icon(
+                        auth.isSignedIn
+                            ? Icons.add_rounded
+                            : Icons.login_rounded,
+                        size: 18,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.s2),
+              child: Center(
+                child: Tooltip(
+                  message: auth.isSignedIn ? '新建歌单' : '登录同步',
+                  child: IconButton(
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 28,
+                      minHeight: 28,
+                    ),
+                    iconSize: 18,
+                    onPressed: onCreatePlaylist,
+                    icon: Icon(
+                      auth.isSignedIn
+                          ? Icons.add_rounded
+                          : Icons.login_rounded,
+                      size: 18,
+                      color: colors.textSecondary,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -126,6 +186,9 @@ class Sidebar extends ConsumerWidget {
                       }
                       navigationShell.goBranch(2);
                     },
+                    onHide: _folderId(folder) == null
+                        ? null
+                        : () => unawaited(_hideFolder(context, ref, folder)),
                   ),
               ],
             ),
@@ -146,6 +209,58 @@ class Sidebar extends ConsumerWidget {
   }
 
   int? _folderId(CardItem folder) => int.tryParse(folder.id);
+
+  Future<void> _hideFolder(
+    BuildContext context,
+    WidgetRef ref,
+    CardItem folder,
+  ) async {
+    final mediaId = _folderId(folder);
+    if (mediaId == null) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final colors = dialogContext.colors;
+        return AlertDialog(
+          backgroundColor: colors.bgElevated,
+          title: Text(
+            '隐藏歌单',
+            style: AppTypography.titleM.copyWith(color: colors.textPrimary),
+          ),
+          content: Text(
+            '只会在 BiliTune 中隐藏「${folder.title}」，不会删除 B 站账号里的收藏夹。',
+            style: AppTypography.body.copyWith(color: colors.textSecondary),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('隐藏'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !context.mounted) return;
+
+    await ref.read(libraryProvider.notifier).hideFavoriteFolder(mediaId);
+    if (!context.mounted) return;
+    final colors = context.colors;
+    showAppToast(
+      context,
+      message: '已在 BiliTune 中隐藏「${folder.title}」',
+      icon: Icons.visibility_off_rounded,
+      accentColor: colors.info,
+      actionLabel: '撤销',
+      onAction: () => unawaited(
+        ref.read(libraryProvider.notifier).unhideFavoriteFolder(mediaId),
+      ),
+    );
+  }
 }
 
 class _Header extends ConsumerWidget {
@@ -269,6 +384,7 @@ class _PlaylistTile extends StatefulWidget {
     required this.collapsed,
     required this.selected,
     required this.onTap,
+    this.onHide,
   });
 
   final String title;
@@ -277,6 +393,7 @@ class _PlaylistTile extends StatefulWidget {
   final bool collapsed;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback? onHide;
 
   @override
   State<_PlaylistTile> createState() => _PlaylistTileState();
@@ -356,6 +473,29 @@ class _PlaylistTileState extends State<_PlaylistTile> {
                         ),
                       ),
                     ],
+                  ),
+                ),
+              ],
+              if (!widget.collapsed &&
+                  widget.onHide != null &&
+                  (_hover || widget.selected)) ...[
+                const SizedBox(width: AppSpacing.s1),
+                Tooltip(
+                  message: '在 BiliTune 中隐藏',
+                  child: IconButton(
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 24,
+                      minHeight: 24,
+                    ),
+                    iconSize: 18,
+                    onPressed: widget.onHide,
+                    icon: Icon(
+                      Icons.visibility_off_outlined,
+                      size: 18,
+                      color: colors.textTertiary,
+                    ),
                   ),
                 ),
               ],

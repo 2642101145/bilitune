@@ -9,7 +9,6 @@ import '../../core/theme/app_dimens.dart';
 import '../../core/theme/app_typography.dart';
 import '../../data/models/models.dart';
 import '../../shared/widgets/app_toast.dart';
-import '../../shared/widgets/brand_button.dart';
 import '../../shared/widgets/cover_image.dart';
 import '../../shared/widgets/favorite_folder_dialogs.dart';
 import '../../shared/widgets/track_row.dart';
@@ -89,56 +88,34 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       _PlaylistKind.folder => library.selectedFolderTracks,
     };
 
+    final playlistDetail = _PlaylistDetail(
+      playlist: selected,
+      tracks: selectedTracks,
+      trackKeyword: library.trackKeyword,
+      isLoadingTracks:
+          library.isLoading && selected.kind == _PlaylistKind.folder,
+      searchController: _trackSearchController,
+      currentTrackId: playback.trackId,
+      isCurrentTrackPlaying: playback.isPlaying,
+      onSearchChanged: _scheduleTrackSearch,
+      onPlayTrack: (track) =>
+          playbackNotifier.playTrack(track, queue: selectedTracks),
+      onPlayAll: selectedTracks.isEmpty
+          ? null
+          : () => playbackNotifier.playTrack(
+              selectedTracks.first,
+              queue: selectedTracks,
+            ),
+      onRemoveTrack: selected.kind == _PlaylistKind.folder
+          ? (track) => libraryNotifier.removeTrackFromFavoriteFolder(
+              track,
+              selected.mediaId!,
+            )
+          : null,
+    );
+
     final content = isDesktop
-        ? Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 360,
-                child: _PlaylistList(
-                  playlists: playlists,
-                  selectedId: selected.id,
-                  isLoading: library.isLoading,
-                  canCreate: auth.isSignedIn,
-                  onCreate: auth.isSignedIn
-                      ? () => showCreateFavoriteFolderDialog(context)
-                      : () => context.go('/settings'),
-                  onSelect: _selectPlaylist,
-                  onHideFolder: (playlist) => _hidePlaylist(context, playlist),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.s6),
-              Expanded(
-                child: _PlaylistDetail(
-                  playlist: selected,
-                  tracks: selectedTracks,
-                  trackKeyword: library.trackKeyword,
-                  isLoadingTracks:
-                      library.isLoading &&
-                      selected.kind == _PlaylistKind.folder,
-                  searchController: _trackSearchController,
-                  currentTrackId: playback.trackId,
-                  isCurrentTrackPlaying: playback.isPlaying,
-                  onSearchChanged: _scheduleTrackSearch,
-                  onPlayTrack: (track) =>
-                      playbackNotifier.playTrack(track, queue: selectedTracks),
-                  onPlayAll: selectedTracks.isEmpty
-                      ? null
-                      : () => playbackNotifier.playTrack(
-                          selectedTracks.first,
-                          queue: selectedTracks,
-                        ),
-                  onRemoveTrack: selected.kind == _PlaylistKind.folder
-                      ? (track) =>
-                            libraryNotifier.removeTrackFromFavoriteFolder(
-                              track,
-                              selected.mediaId!,
-                            )
-                      : null,
-                ),
-              ),
-            ],
-          )
+        ? playlistDetail
         : Column(
             children: [
               _PlaylistList(
@@ -153,54 +130,16 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                 onHideFolder: (playlist) => _hidePlaylist(context, playlist),
               ),
               const SizedBox(height: AppSpacing.s6),
-              _PlaylistDetail(
-                playlist: selected,
-                tracks: selectedTracks,
-                trackKeyword: library.trackKeyword,
-                isLoadingTracks:
-                    library.isLoading && selected.kind == _PlaylistKind.folder,
-                searchController: _trackSearchController,
-                currentTrackId: playback.trackId,
-                isCurrentTrackPlaying: playback.isPlaying,
-                onSearchChanged: _scheduleTrackSearch,
-                onPlayTrack: (track) =>
-                    playbackNotifier.playTrack(track, queue: selectedTracks),
-                onPlayAll: selectedTracks.isEmpty
-                    ? null
-                    : () => playbackNotifier.playTrack(
-                        selectedTracks.first,
-                        queue: selectedTracks,
-                      ),
-                onRemoveTrack: selected.kind == _PlaylistKind.folder
-                    ? (track) => libraryNotifier.removeTrackFromFavoriteFolder(
-                        track,
-                        selected.mediaId!,
-                      )
-                    : null,
-              ),
+              playlistDetail,
             ],
           );
 
     return ListView(
       padding: EdgeInsets.fromLTRB(pad, AppSpacing.s4, pad, AppSpacing.s12),
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                '我的歌单',
-                style: AppTypography.titleL.copyWith(color: colors.textPrimary),
-              ),
-            ),
-            BrandButton(
-              label: auth.isSignedIn ? '新建歌单' : '登录同步',
-              icon: auth.isSignedIn ? Icons.add_rounded : Icons.login_rounded,
-              variant: BiliButtonVariant.secondary,
-              onTap: auth.isSignedIn
-                  ? () => showCreateFavoriteFolderDialog(context)
-                  : () => context.go('/settings'),
-            ),
-          ],
+        Text(
+          '我的歌单',
+          style: AppTypography.titleL.copyWith(color: colors.textPrimary),
         ),
         if (!auth.isSignedIn) ...[
           const SizedBox(height: AppSpacing.s3),
