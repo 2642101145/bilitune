@@ -164,7 +164,7 @@ bool _sameEqualizerGains(List<double>? left, List<double>? right) {
   return true;
 }
 
-bool _shouldBypassEqualizer(BiliPlaybackSource? source) {
+bool _shouldBypassAudioFilters(BiliPlaybackSource? source) {
   if (source == null) return false;
   if (source.isLossless) return true;
   final codecs = source.codecs?.toLowerCase() ?? '';
@@ -200,6 +200,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     ref.listen<PlaybackSettings>(playbackSettingsProvider, (previous, next) {
       final audioSettingsChanged =
           previous?.playbackSpeed != next.playbackSpeed ||
+          previous?.volumeLevelingEnabled != next.volumeLevelingEnabled ||
           previous?.equalizerEnabled != next.equalizerEnabled ||
           previous?.equalizerPreset != next.equalizerPreset ||
           !_sameEqualizerGains(
@@ -389,7 +390,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       final cacheDirectory = await _managedCacheDirectory();
       await platform.setProperty('cache-dir', cacheDirectory.path);
     } catch (_) {}
-    await _applyEqualizer(ref.read(playbackSettingsProvider));
+    await _applyAudioFilters(ref.read(playbackSettingsProvider));
   }
 
   Future<void> _applyPlaybackSettings(PlaybackSettings settings) async {
@@ -398,22 +399,25 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     try {
       await player.setRate(settings.playbackSpeed);
     } catch (_) {}
-    await _applyEqualizer(settings);
+    await _applyAudioFilters(settings);
   }
 
-  Future<void> _applyEqualizer(PlaybackSettings settings) async {
+  Future<void> _applyAudioFilters(PlaybackSettings settings) async {
     final player = _player;
     final platform = player?.platform;
     if (platform is! mk.NativePlayer) return;
 
-    final af = settings.equalizerEnabled &&
-            !_shouldBypassEqualizer(state.source)
-        ? buildEqualizerAf(settings.equalizerGains)
-        : '';
+    final af = _shouldBypassAudioFilters(state.source)
+        ? ''
+        : buildAudioFilterChain(
+            equalizerEnabled: settings.equalizerEnabled,
+            equalizerGains: settings.equalizerGains,
+            volumeLevelingEnabled: settings.volumeLevelingEnabled,
+          );
     try {
       await platform.setProperty('af', af);
     } catch (error) {
-      debugPrint('BiliTune apply equalizer failed: $error');
+      debugPrint('BiliTune apply audio filters failed: $error');
     }
   }
 
@@ -544,7 +548,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
           isBuffering: false,
           errorMessage: null,
         );
-        await _applyEqualizer(ref.read(playbackSettingsProvider));
+        await _applyAudioFilters(ref.read(playbackSettingsProvider));
         return;
       } catch (error) {
         lastError = error;

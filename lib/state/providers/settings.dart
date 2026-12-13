@@ -96,6 +96,7 @@ class PlaybackSettings {
     this.lyricsSourcePreference = LyricsSourcePreference.auto,
     this.immersiveDefaultTheme = ImmersiveThemePreference.standard,
     this.immersiveFullscreen = false,
+    this.volumeLevelingEnabled = false,
     this.equalizerEnabled = false,
     this.equalizerPreset = EqualizerPreset.flat,
     this.equalizerGains = const <double>[0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -107,6 +108,7 @@ class PlaybackSettings {
   final LyricsSourcePreference lyricsSourcePreference;
   final ImmersiveThemePreference immersiveDefaultTheme;
   final bool immersiveFullscreen;
+  final bool volumeLevelingEnabled;
   final bool equalizerEnabled;
   final EqualizerPreset equalizerPreset;
   final List<double> equalizerGains;
@@ -118,6 +120,7 @@ class PlaybackSettings {
     LyricsSourcePreference? lyricsSourcePreference,
     ImmersiveThemePreference? immersiveDefaultTheme,
     bool? immersiveFullscreen,
+    bool? volumeLevelingEnabled,
     bool? equalizerEnabled,
     EqualizerPreset? equalizerPreset,
     List<double>? equalizerGains,
@@ -131,6 +134,8 @@ class PlaybackSettings {
       immersiveDefaultTheme:
           immersiveDefaultTheme ?? this.immersiveDefaultTheme,
       immersiveFullscreen: immersiveFullscreen ?? this.immersiveFullscreen,
+      volumeLevelingEnabled:
+          volumeLevelingEnabled ?? this.volumeLevelingEnabled,
       equalizerEnabled: equalizerEnabled ?? this.equalizerEnabled,
       equalizerPreset: equalizerPreset ?? this.equalizerPreset,
       equalizerGains: equalizerGains == null
@@ -147,6 +152,7 @@ class PlaybackSettings {
       'lyricsSourcePreference': lyricsSourcePreference.name,
       'immersiveDefaultTheme': immersiveDefaultTheme.name,
       'immersiveFullscreen': immersiveFullscreen,
+      'volumeLevelingEnabled': volumeLevelingEnabled,
       'equalizerEnabled': equalizerEnabled,
       'equalizerPreset': equalizerPreset.name,
       'equalizerGains': equalizerGains,
@@ -173,6 +179,7 @@ class PlaybackSettings {
         ImmersiveThemePreference.standard,
       ),
       immersiveFullscreen: json['immersiveFullscreen'] == true,
+      volumeLevelingEnabled: json['volumeLevelingEnabled'] == true,
       equalizerEnabled: json['equalizerEnabled'] == true,
       equalizerPreset: _enumFromName(
         EqualizerPreset.values,
@@ -342,6 +349,9 @@ class PlaybackSettingsNotifier extends Notifier<PlaybackSettings> {
 
   Future<void> setImmersiveFullscreen(bool value) =>
       _update(state.copyWith(immersiveFullscreen: value));
+
+  Future<void> setVolumeLevelingEnabled(bool value) =>
+      _update(state.copyWith(volumeLevelingEnabled: value));
 
   Future<void> setEqualizerEnabled(bool value) =>
       _update(state.copyWith(equalizerEnabled: value));

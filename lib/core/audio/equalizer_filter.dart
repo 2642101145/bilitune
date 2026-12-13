@@ -78,8 +78,12 @@ bool isEqualizerFlat(List<double> gains) {
   return gains.every((gain) => gain.abs() < 0.05);
 }
 
-String buildEqualizerAf(List<double> gains) {
-  if (isEqualizerFlat(gains)) return '';
+const double volumeLevelingTargetLufs = -16.0;
+const double volumeLevelingTruePeak = -2.0;
+const double volumeLevelingLra = 11.0;
+const double audioLimiterSamplePeak = 0.95;
+
+List<String> _equalizerBands(List<double> gains) {
   final bands = <String>[];
   for (var i = 0; i < equalizerFrequencies.length; i++) {
     bands.add(
@@ -87,6 +91,47 @@ String buildEqualizerAf(List<double> gains) {
       '${clampEqualizerGain(gains[i]).toStringAsFixed(1)}',
     );
   }
+  return bands;
+}
+
+String buildEqualizerAf(List<double> gains) {
+  if (isEqualizerFlat(gains)) return '';
   // mpv 只认识 lavfi 桥接下的 FFmpeg 滤镜；直接写 equalizer=... 会被静默丢弃。
-  return 'lavfi=[${bands.join(',')}]';
+  return 'lavfi=[${_equalizerBands(gains).join(',')}]';
+}
+
+/// 实时响度均衡：EBU R128 / ITU-R BS.1770。
+///
+/// 目标比 Spotify 的 -14 LUFS 略温和，减少安静曲目被过度拉高时的底噪和失真。
+/// loudnorm 单遍模式会动态跟踪响度，适合流媒体；CPU 成本高于固定增益。
+String buildVolumeLevelingFilter() {
+  return 'loudnorm=I=${volumeLevelingTargetLufs.toStringAsFixed(0)}'
+      ':TP=${volumeLevelingTruePeak.toStringAsFixed(0)}'
+      ':LRA=${volumeLevelingLra.toStringAsFixed(0)}';
+}
+
+/// 统一构造播放链路：响度均衡 → 10 段 EQ → 峰值保护。
+String buildAudioFilterChain({
+  required bool equalizerEnabled,
+  required List<double> equalizerGains,
+  required bool volumeLevelingEnabled,
+}) {
+  final filters = <String>[];
+  if (volumeLevelingEnabled) {
+    filters.add(buildVolumeLevelingFilter());
+  }
+
+  var equalizerApplied = false;
+  if (equalizerEnabled && !isEqualizerFlat(equalizerGains)) {
+    filters.addAll(_equalizerBands(equalizerGains));
+    equalizerApplied = true;
+  }
+
+  // EQ 可能重新抬高峰值，放在最后兜底；loudnorm 自身已有真峰值限制。
+  if (equalizerApplied) {
+    filters.add('alimiter=limit=${audioLimiterSamplePeak.toStringAsFixed(2)}');
+  }
+
+  if (filters.isEmpty) return '';
+  return 'lavfi=[${filters.join(',')}]';
 }
