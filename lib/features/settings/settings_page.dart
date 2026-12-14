@@ -149,23 +149,6 @@ class SettingsPage extends ConsumerWidget {
           ],
         ),
         _Section(
-          title: '音量平衡',
-          children: [
-            const _SectionNote(
-              text: '实验功能：实时均衡不同歌曲的响度，目标 -16 LUFS；低端设备可能增加耗电或卡顿，FLAC / Dolby 等无损音源会自动旁路。',
-            ),
-            _SwitchTile(
-              icon: Icons.volume_up_rounded,
-              title: '启用音量平衡（实验）',
-              subtitle: '开启后使用 libmpv 的实时响度均衡处理当前音频输出',
-              value: playbackSettings.volumeLevelingEnabled,
-              onChanged: (value) => ref
-                  .read(playbackSettingsProvider.notifier)
-                  .setVolumeLevelingEnabled(value),
-            ),
-          ],
-        ),
-        _Section(
           title: '均衡器',
           children: [
             const _SectionNote(

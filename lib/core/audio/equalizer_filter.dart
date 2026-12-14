@@ -78,10 +78,6 @@ bool isEqualizerFlat(List<double> gains) {
   return gains.every((gain) => gain.abs() < 0.05);
 }
 
-const double volumeLevelingTargetLufs = -16.0;
-const double volumeLevelingTruePeak = -2.0;
-const double volumeLevelingLra = 11.0;
-
 List<String> _equalizerBands(List<double> gains) {
   final bands = <String>[];
   for (var i = 0; i < equalizerFrequencies.length; i++) {
@@ -99,32 +95,20 @@ String buildEqualizerAf(List<double> gains) {
   return 'lavfi=[${_equalizerBands(gains).join(',')}]';
 }
 
-/// 实时响度均衡：EBU R128 / ITU-R BS.1770。
+/// 统一构造当前可安全使用的播放链路：10 段 EQ。
 ///
-/// 目标比 Spotify 的 -14 LUFS 略温和，减少安静曲目被过度拉高时的底噪和失真。
-/// loudnorm 单遍模式会动态跟踪响度，适合流媒体；CPU 成本高于固定增益。
-String buildVolumeLevelingFilter() {
-  return 'loudnorm=I=${volumeLevelingTargetLufs.toStringAsFixed(0)}'
-      ':TP=${volumeLevelingTruePeak.toStringAsFixed(0)}'
-      ':LRA=${volumeLevelingLra.toStringAsFixed(0)}';
-}
-
-/// 统一构造播放链路：响度均衡 → 10 段 EQ。
-///
-/// 注意：不要额外挂 `alimiter`。M3X 的 media_kit/libmpv 构建对该滤镜初始化
-/// 失败，会导致开启 EQ 后整首歌无法播放；loudnorm 自身已有真峰值限制。
+/// M3X 的 media_kit/libmpv 构建无法初始化 `loudnorm` 和 `alimiter`，开启后
+/// 会直接报 `Audio filter initialized failed!`。因此当前版本只保留已验证可用
+/// 的 `equalizer` 链；音量平衡留到“缓存响度 + 固定增益”方案中再实现。
 String buildAudioFilterChain({
   required bool equalizerEnabled,
   required List<double> equalizerGains,
-  required bool volumeLevelingEnabled,
+  bool volumeLevelingEnabled = false,
 }) {
-  final filters = <String>[];
+  // 兼容旧调用：该开关当前不改变音频链，避免历史持久化值导致播放失败。
   if (volumeLevelingEnabled) {
-    filters.add(buildVolumeLevelingFilter());
+    // no-op
   }
-  if (equalizerEnabled && !isEqualizerFlat(equalizerGains)) {
-    filters.addAll(_equalizerBands(equalizerGains));
-  }
-  if (filters.isEmpty) return '';
-  return 'lavfi=[${filters.join(',')}]';
+  if (!equalizerEnabled || isEqualizerFlat(equalizerGains)) return '';
+  return 'lavfi=[${_equalizerBands(equalizerGains).join(',')}]';
 }

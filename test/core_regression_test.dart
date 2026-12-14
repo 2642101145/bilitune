@@ -224,43 +224,27 @@ void main() {
       expect(buildEqualizerAf(const <double>[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), isEmpty);
     });
 
-    test('builds loudnorm and equalizer as one mpv filter chain', () {
+    test('keeps legacy EQ chain regardless of deprecated volume flag', () {
       final gains = List<double>.filled(equalizerFrequencies.length, 0);
       gains[3] = 4;
 
-      final af = buildAudioFilterChain(
-        volumeLevelingEnabled: true,
-        equalizerEnabled: true,
-        equalizerGains: gains,
-      );
-
-      expect(af, startsWith('lavfi=['));
-      expect(af, endsWith(']'));
-      expect(af, contains('loudnorm=I=-16:TP=-2:LRA=11'));
-      expect(af, contains('equalizer=f=250:t=o:w=1:g=4.0'));
-      expect(af, isNot(contains('alimiter')));
-      expect(af.indexOf('loudnorm'), lessThan(af.indexOf('equalizer')));
+      for (final enabled in <bool>[false, true]) {
+        final chain = buildAudioFilterChain(
+          volumeLevelingEnabled: enabled,
+          equalizerEnabled: true,
+          equalizerGains: gains,
+        );
+        expect(chain, buildEqualizerAf(gains));
+        expect(chain, isNot(contains('loudnorm')));
+        expect(chain, isNot(contains('alimiter')));
+      }
     });
 
-    test('equalizer-only chain stays byte-identical to the legacy filter', () {
-      final gains = List<double>.filled(equalizerFrequencies.length, 0);
-      gains[3] = 4;
-
-      final chain = buildAudioFilterChain(
-        volumeLevelingEnabled: false,
-        equalizerEnabled: true,
-        equalizerGains: gains,
-      );
-
-      expect(chain, buildEqualizerAf(gains));
-      expect(chain, isNot(contains('loudnorm')));
-    });
-
-    test('returns empty chain when effects are off or flat', () {
+    test('returns empty chain when EQ is off or flat', () {
       final flat = List<double>.filled(equalizerFrequencies.length, 0);
       expect(
         buildAudioFilterChain(
-          volumeLevelingEnabled: false,
+          volumeLevelingEnabled: true,
           equalizerEnabled: true,
           equalizerGains: flat,
         ),
@@ -272,7 +256,7 @@ void main() {
           equalizerEnabled: false,
           equalizerGains: flat,
         ),
-        contains('loudnorm'),
+        isEmpty,
       );
     });
   });

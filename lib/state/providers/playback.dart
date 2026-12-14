@@ -200,7 +200,6 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     ref.listen<PlaybackSettings>(playbackSettingsProvider, (previous, next) {
       final audioSettingsChanged =
           previous?.playbackSpeed != next.playbackSpeed ||
-          previous?.volumeLevelingEnabled != next.volumeLevelingEnabled ||
           previous?.equalizerEnabled != next.equalizerEnabled ||
           previous?.equalizerPreset != next.equalizerPreset ||
           !_sameEqualizerGains(
