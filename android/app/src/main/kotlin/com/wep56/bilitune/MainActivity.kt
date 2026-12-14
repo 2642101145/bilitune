@@ -31,10 +31,7 @@ class MainActivity : AudioServiceActivity() {
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "canInstallApk" -> result.success(canInstallApk())
-                "openInstallSettings" -> {
-                    openInstallSettings()
-                    result.success(true)
-                }
+                "openInstallSettings" -> result.success(openInstallSettings())
                 "installApk" -> result.success(installApk(call.argument<String>("path")))
                 else -> result.notImplemented()
             }
@@ -55,15 +52,28 @@ class MainActivity : AudioServiceActivity() {
         return packageManager.canRequestPackageInstalls()
     }
 
-    private fun openInstallSettings() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val intent = Intent(
-            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-            Uri.parse("package:$packageName")
-        ).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    private fun openInstallSettings(): Boolean {
+        val packageUri = Uri.parse("package:$packageName")
+        val candidates = mutableListOf<Intent>()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            candidates += Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, packageUri)
         }
-        startActivity(intent)
+        candidates += Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)
+        candidates += Intent(Settings.ACTION_SECURITY_SETTINGS)
+        candidates += Intent(Settings.ACTION_SETTINGS)
+
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (intent.resolveActivity(packageManager) == null) continue
+            return try {
+                startActivity(intent)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+        return false
     }
 
     private fun installApk(path: String?): Boolean {
