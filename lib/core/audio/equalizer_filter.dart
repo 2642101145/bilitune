@@ -81,7 +81,6 @@ bool isEqualizerFlat(List<double> gains) {
 const double volumeLevelingTargetLufs = -16.0;
 const double volumeLevelingTruePeak = -2.0;
 const double volumeLevelingLra = 11.0;
-const double audioLimiterSamplePeak = 0.95;
 
 List<String> _equalizerBands(List<double> gains) {
   final bands = <String>[];
@@ -110,7 +109,10 @@ String buildVolumeLevelingFilter() {
       ':LRA=${volumeLevelingLra.toStringAsFixed(0)}';
 }
 
-/// 统一构造播放链路：响度均衡 → 10 段 EQ → 峰值保护。
+/// 统一构造播放链路：响度均衡 → 10 段 EQ。
+///
+/// 注意：不要额外挂 `alimiter`。M3X 的 media_kit/libmpv 构建对该滤镜初始化
+/// 失败，会导致开启 EQ 后整首歌无法播放；loudnorm 自身已有真峰值限制。
 String buildAudioFilterChain({
   required bool equalizerEnabled,
   required List<double> equalizerGains,
@@ -120,18 +122,9 @@ String buildAudioFilterChain({
   if (volumeLevelingEnabled) {
     filters.add(buildVolumeLevelingFilter());
   }
-
-  var equalizerApplied = false;
   if (equalizerEnabled && !isEqualizerFlat(equalizerGains)) {
     filters.addAll(_equalizerBands(equalizerGains));
-    equalizerApplied = true;
   }
-
-  // EQ 可能重新抬高峰值，放在最后兜底；loudnorm 自身已有真峰值限制。
-  if (equalizerApplied) {
-    filters.add('alimiter=limit=${audioLimiterSamplePeak.toStringAsFixed(2)}');
-  }
-
   if (filters.isEmpty) return '';
   return 'lavfi=[${filters.join(',')}]';
 }

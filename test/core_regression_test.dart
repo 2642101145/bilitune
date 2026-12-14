@@ -224,7 +224,7 @@ void main() {
       expect(buildEqualizerAf(const <double>[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), isEmpty);
     });
 
-    test('builds loudnorm, equalizer and limiter as one mpv filter chain', () {
+    test('builds loudnorm and equalizer as one mpv filter chain', () {
       final gains = List<double>.filled(equalizerFrequencies.length, 0);
       gains[3] = 4;
 
@@ -238,9 +238,22 @@ void main() {
       expect(af, endsWith(']'));
       expect(af, contains('loudnorm=I=-16:TP=-2:LRA=11'));
       expect(af, contains('equalizer=f=250:t=o:w=1:g=4.0'));
-      expect(af, contains('alimiter=limit=0.95'));
+      expect(af, isNot(contains('alimiter')));
       expect(af.indexOf('loudnorm'), lessThan(af.indexOf('equalizer')));
-      expect(af.indexOf('equalizer'), lessThan(af.indexOf('alimiter')));
+    });
+
+    test('equalizer-only chain stays byte-identical to the legacy filter', () {
+      final gains = List<double>.filled(equalizerFrequencies.length, 0);
+      gains[3] = 4;
+
+      final chain = buildAudioFilterChain(
+        volumeLevelingEnabled: false,
+        equalizerEnabled: true,
+        equalizerGains: gains,
+      );
+
+      expect(chain, buildEqualizerAf(gains));
+      expect(chain, isNot(contains('loudnorm')));
     });
 
     test('returns empty chain when effects are off or flat', () {
