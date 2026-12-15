@@ -15,6 +15,7 @@ import '../../shared/widgets/cover_image.dart';
 import '../../shared/widgets/favorite_folder_dialogs.dart';
 import '../../shared/widgets/play_button.dart';
 import '../../shared/widgets/progress_bar.dart';
+import 'immersive_player.dart';
 
 /// Shanling M3X (Android 7.1) paints its status bar as an overlay and reports
 /// `viewPadding.top == 0`, so the header buttons land underneath the bar and
@@ -79,6 +80,9 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer> {
             children: [
               _Header(
                 onClose: () => Navigator.of(context).pop(),
+                onImmersive: track == null
+                    ? null
+                    : () => showImmersivePlayer(context),
                 onMore: track == null
                     ? null
                     : () => showModalBottomSheet<void>(
@@ -494,9 +498,10 @@ class _RelatedPaneHost extends ConsumerWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.onClose, this.onMore});
+  const _Header({required this.onClose, this.onImmersive, this.onMore});
 
   final VoidCallback onClose;
+  final VoidCallback? onImmersive;
   final VoidCallback? onMore;
 
   @override
@@ -520,6 +525,12 @@ class _Header extends StatelessWidget {
             style: AppTypography.overline.copyWith(color: colors.textSecondary),
           ),
           const Spacer(),
+          if (onImmersive != null)
+            IconButton(
+              tooltip: '沉浸模式',
+              icon: Icon(Icons.fullscreen_rounded, color: colors.textPrimary),
+              onPressed: onImmersive,
+            ),
           IconButton(
             icon: Icon(Icons.more_horiz_rounded, color: colors.textPrimary),
             onPressed: onMore,

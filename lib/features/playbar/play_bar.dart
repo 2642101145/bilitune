@@ -249,22 +249,13 @@ class _RightControls extends StatelessWidget {
     return const Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
-        _QueueButton(),
+        _ImmersiveButton(),
         SizedBox(width: AppSpacing.s3),
         _NowPlayingButton(),
         SizedBox(width: AppSpacing.s3),
         _VolumeControls(),
       ],
     );
-  }
-}
-
-class _QueueButton extends StatelessWidget {
-  const _QueueButton();
-
-  @override
-  Widget build(BuildContext context) {
-    return _ImmersiveButton();
   }
 }
 
@@ -278,9 +269,12 @@ class _ImmersiveButton extends ConsumerWidget {
     );
     final enabled = defaultTargetPlatform == TargetPlatform.windows && hasTrack;
 
-    return _TransportIcon(
-      icon: Icons.queue_music_rounded,
-      onTap: enabled ? () => showImmersivePlayer(context) : null,
+    return Tooltip(
+      message: '沉浸模式',
+      child: _TransportIcon(
+        icon: Icons.fullscreen_rounded,
+        onTap: enabled ? () => showImmersivePlayer(context) : null,
+      ),
     );
   }
 }
