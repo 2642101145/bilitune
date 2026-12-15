@@ -16,15 +16,12 @@ class AppInstaller {
     }
   }
 
-  /// 返回是否成功拉起系统设置页；车机定制 ROM 可能不处理标准 action。
-  static Future<bool> openInstallSettings() async {
-    if (!Platform.isAndroid) return true;
+  static Future<void> openInstallSettings() async {
+    if (!Platform.isAndroid) return;
     try {
-      return await _channel.invokeMethod<bool>('openInstallSettings') ?? false;
+      await _channel.invokeMethod<void>('openInstallSettings');
     } on MissingPluginException {
-      return false;
-    } on PlatformException {
-      return false;
+      // No-op for tests and embedders without the Android bridge.
     }
   }
 

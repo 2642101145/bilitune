@@ -598,16 +598,14 @@ Future<void> _downloadAndInstallUpdate(
     if (!context.mounted) return;
     final openSettings = await _confirmAndroidInstallPermission(context);
     if (openSettings == true) {
-      final opened = await updateNotifier.openInstallSettings();
+      await updateNotifier.openInstallSettings();
       if (context.mounted) {
         showAppToast(
           context,
-          message: opened
-              ? '允许安装未知应用后，请回到 BiliTune 重新下载安装'
-              : '无法自动打开设置，请手动进入：设置 → 应用 → BiliTune → 安装未知应用',
-          icon: opened ? Icons.info_outline_rounded : Icons.error_outline_rounded,
-          accentColor: opened ? colors.info : colors.error,
-          duration: const Duration(seconds: 6),
+          message: '允许安装未知应用后，请回到 BiliTune 重新下载安装',
+          icon: Icons.info_outline_rounded,
+          accentColor: colors.info,
+          duration: const Duration(seconds: 5),
         );
       }
     }

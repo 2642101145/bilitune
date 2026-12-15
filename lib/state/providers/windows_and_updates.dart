@@ -257,7 +257,7 @@ class AppUpdateNotifier extends Notifier<AppUpdateState> {
 
   Future<bool> canInstallApk() => AppInstaller.canInstallApk();
 
-  Future<bool> openInstallSettings() => AppInstaller.openInstallSettings();
+  Future<void> openInstallSettings() => AppInstaller.openInstallSettings();
 
   Future<bool> launchInstaller(String path) =>
       AppInstaller.launchInstaller(path);
