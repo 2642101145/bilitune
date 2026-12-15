@@ -11,8 +11,8 @@ import '../../data/models/models.dart';
 import '../../shared/widgets/app_toast.dart';
 import '../../shared/widgets/cover_image.dart';
 import '../../shared/widgets/favorite_folder_dialogs.dart';
-import '../../shared/widgets/track_row.dart';
 import '../../state/providers.dart';
+import 'playlist_views.dart';
 
 String _downloadedTracksKey(DownloadQueueState state) {
   return state.completedTasks
@@ -73,27 +73,27 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final libraryNotifier = ref.read(libraryProvider.notifier);
 
     final recentTracks = library.recentHistory;
-    final playlists = <_PlaylistViewData>[
-      _PlaylistViewData.recent(recentTracks.length),
-      _PlaylistViewData.downloads(downloadedTracks.length),
-      ...library.folders.map(_PlaylistViewData.folder),
+    final playlists = <PlaylistViewData>[
+      PlaylistViewData.recent(recentTracks.length),
+      PlaylistViewData.downloads(downloadedTracks.length, libraryDownloadsPlaylistId),
+      ...library.folders.map(PlaylistViewData.folder),
     ];
     final selected = _selectedPlaylist(playlists, library.selectedFolderId);
     final selectedTracks = switch (selected.kind) {
-      _PlaylistKind.recent => _filterTracks(recentTracks, library.trackKeyword),
-      _PlaylistKind.downloads => _filterTracks(
+      PlaylistKind.recent => _filterTracks(recentTracks, library.trackKeyword),
+      PlaylistKind.downloads => _filterTracks(
         downloadedTracks,
         library.trackKeyword,
       ),
-      _PlaylistKind.folder => library.selectedFolderTracks,
+      PlaylistKind.folder => library.selectedFolderTracks,
     };
 
-    final playlistDetail = _PlaylistDetail(
+    final playlistDetail = PlaylistDetailView(
       playlist: selected,
       tracks: selectedTracks,
       trackKeyword: library.trackKeyword,
       isLoadingTracks:
-          library.isLoading && selected.kind == _PlaylistKind.folder,
+          library.isLoading && selected.kind == PlaylistKind.folder,
       searchController: _trackSearchController,
       currentTrackId: playback.trackId,
       isCurrentTrackPlaying: playback.isPlaying,
@@ -106,7 +106,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
               selectedTracks.first,
               queue: selectedTracks,
             ),
-      onRemoveTrack: selected.kind == _PlaylistKind.folder
+      onRemoveTrack: selected.kind == PlaylistKind.folder
           ? (track) => libraryNotifier.removeTrackFromFavoriteFolder(
               track,
               selected.mediaId!,
@@ -114,25 +114,21 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           : null,
     );
 
+    // 移动端：本页只展示歌单列表，点某歌单 push 独立详情页。
+    // 桌面端：sidebar 负责选歌单，本页主区直接显示详情，保持原样。
     final content = isDesktop
         ? playlistDetail
-        : Column(
-            children: [
-              _PlaylistList(
-                playlists: playlists,
-                selectedId: selected.id,
-                isLoading: library.isLoading,
-                canCreate: auth.isSignedIn,
-                onCreate: auth.isSignedIn
-                    ? () => showCreateFavoriteFolderDialog(context)
-                    : () => context.go('/settings'),
-                onSelect: _selectPlaylist,
-                onHideFolder: (playlist) => _hidePlaylist(context, playlist),
-                onRestoreHidden: () => context.push('/hidden-folders'),
-              ),
-              const SizedBox(height: AppSpacing.s6),
-              playlistDetail,
-            ],
+        : _PlaylistList(
+            playlists: playlists,
+            selectedId: selected.id,
+            isLoading: library.isLoading,
+            canCreate: auth.isSignedIn,
+            onCreate: auth.isSignedIn
+                ? () => showCreateFavoriteFolderDialog(context)
+                : () => context.go('/settings'),
+            onSelect: _openPlaylistDetail,
+            onHideFolder: (playlist) => _hidePlaylist(context, playlist),
+            onRestoreHidden: () => context.push('/hidden-folders'),
           );
 
     return RefreshIndicator(
@@ -180,8 +176,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         .toList(growable: false);
   }
 
-  _PlaylistViewData _selectedPlaylist(
-    List<_PlaylistViewData> playlists,
+  PlaylistViewData _selectedPlaylist(
+    List<PlaylistViewData> playlists,
     int? selectedFolderId,
   ) {
     if (selectedFolderId == null) return playlists.first;
@@ -191,26 +187,32 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     return playlists.first;
   }
 
-  void _selectPlaylist(_PlaylistViewData playlist) {
+  void _selectPlaylist(PlaylistViewData playlist) {
     _trackSearchDebounce?.cancel();
     _trackSearchController.clear();
     final notifier = ref.read(libraryProvider.notifier);
     switch (playlist.kind) {
-      case _PlaylistKind.recent:
+      case PlaylistKind.recent:
         notifier.selectRecent();
-      case _PlaylistKind.downloads:
+      case PlaylistKind.downloads:
         notifier.selectDownloads();
-      case _PlaylistKind.folder:
+      case PlaylistKind.folder:
         notifier.selectFolder(playlist.mediaId!);
     }
   }
 
+  /// 移动端点击歌单：先在 provider 里选中并加载歌曲，再 push 独立详情页。
+  void _openPlaylistDetail(PlaylistViewData playlist) {
+    _selectPlaylist(playlist);
+    context.push('/library/playlist/${playlist.id}');
+  }
+
   Future<void> _hidePlaylist(
     BuildContext context,
-    _PlaylistViewData playlist,
+    PlaylistViewData playlist,
   ) async {
     final mediaId = playlist.mediaId;
-    if (playlist.kind != _PlaylistKind.folder || mediaId == null) return;
+    if (playlist.kind != PlaylistKind.folder || mediaId == null) return;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -278,13 +280,13 @@ class _PlaylistList extends StatelessWidget {
     required this.onRestoreHidden,
   });
 
-  final List<_PlaylistViewData> playlists;
+  final List<PlaylistViewData> playlists;
   final String selectedId;
   final bool isLoading;
   final bool canCreate;
   final VoidCallback onCreate;
-  final void Function(_PlaylistViewData playlist) onSelect;
-  final void Function(_PlaylistViewData playlist) onHideFolder;
+  final void Function(PlaylistViewData playlist) onSelect;
+  final void Function(PlaylistViewData playlist) onHideFolder;
   final VoidCallback onRestoreHidden;
 
   @override
@@ -335,7 +337,7 @@ class _PlaylistList extends StatelessWidget {
               playlist: playlist,
               selected: playlist.id == selectedId,
               onTap: () => onSelect(playlist),
-              onHide: playlist.kind == _PlaylistKind.folder
+              onHide: playlist.kind == PlaylistKind.folder
                   ? () => onHideFolder(playlist)
                   : null,
             ),
@@ -345,46 +347,6 @@ class _PlaylistList extends StatelessWidget {
   }
 }
 
-class _TrackSearchField extends StatelessWidget {
-  const _TrackSearchField({required this.controller, required this.onChanged});
-
-  final TextEditingController controller;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Container(
-      height: 40,
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s3),
-      decoration: BoxDecoration(
-        color: colors.bgHighlight,
-        borderRadius: AppRadius.pillAll,
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.search_rounded, size: 20, color: colors.textTertiary),
-          const SizedBox(width: AppSpacing.s2),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              onChanged: onChanged,
-              style: AppTypography.body.copyWith(color: colors.textPrimary),
-              decoration: InputDecoration(
-                hintText: '搜索当前歌单的歌曲',
-                hintStyle: AppTypography.body.copyWith(
-                  color: colors.textTertiary,
-                ),
-                border: InputBorder.none,
-                isCollapsed: true,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 class _PlaylistListTile extends StatefulWidget {
   const _PlaylistListTile({
@@ -394,7 +356,7 @@ class _PlaylistListTile extends StatefulWidget {
     required this.onHide,
   });
 
-  final _PlaylistViewData playlist;
+  final PlaylistViewData playlist;
   final bool selected;
   final VoidCallback onTap;
   final VoidCallback? onHide;
@@ -461,31 +423,25 @@ class _PlaylistListTileState extends State<_PlaylistListTile> {
                   ],
                 ),
               ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    widget.playlist.trailingIcon,
-                    size: 18,
-                    color: colors.textTertiary,
-                  ),
-                  if (widget.onHide != null && (_hover || widget.selected)) ...[
-                    const SizedBox(width: AppSpacing.s1),
-                    Tooltip(
-                      message: '在 BiliTune 中隐藏',
-                      child: IconButton(
-                        visualDensity: VisualDensity.compact,
-                        iconSize: 18,
-                        icon: Icon(
-                          Icons.visibility_off_outlined,
-                          color: colors.textTertiary,
-                        ),
-                        onPressed: widget.onHide,
+              // 隐藏按钮常显：移动端点击歌单会立刻进详情页，列表页不会进入
+              // selected 态，靠 hover/selected 才显示会让隐藏入口几乎无法触达。
+              if (widget.onHide != null)
+                GestureDetector(
+                  // 吞掉点击，避免触发父级 tile 的 onTap（进详情页）。
+                  onTap: () {},
+                  child: Tooltip(
+                    message: '在 BiliTune 中隐藏',
+                    child: IconButton(
+                      visualDensity: VisualDensity.compact,
+                      iconSize: 18,
+                      icon: Icon(
+                        Icons.visibility_off_outlined,
+                        color: colors.textTertiary,
                       ),
+                      onPressed: widget.onHide,
                     ),
-                  ],
-                ],
-              ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -494,244 +450,3 @@ class _PlaylistListTileState extends State<_PlaylistListTile> {
   }
 }
 
-class _PlaylistDetail extends StatelessWidget {
-  const _PlaylistDetail({
-    required this.playlist,
-    required this.tracks,
-    required this.trackKeyword,
-    required this.isLoadingTracks,
-    required this.searchController,
-    required this.currentTrackId,
-    required this.isCurrentTrackPlaying,
-    required this.onSearchChanged,
-    required this.onPlayTrack,
-    required this.onPlayAll,
-    required this.onRemoveTrack,
-  });
-
-  final _PlaylistViewData playlist;
-  final List<Track> tracks;
-  final String trackKeyword;
-  final bool isLoadingTracks;
-  final TextEditingController searchController;
-  final String? currentTrackId;
-  final bool isCurrentTrackPlaying;
-  final ValueChanged<String> onSearchChanged;
-  final void Function(Track track) onPlayTrack;
-  final VoidCallback? onPlayAll;
-  final void Function(Track track)? onRemoveTrack;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          padding: const EdgeInsets.all(AppSpacing.s5),
-          decoration: BoxDecoration(
-            borderRadius: AppRadius.mdAll,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                colors.brand.withValues(alpha: 0.7),
-                colors.accent.withValues(alpha: 0.35),
-                colors.bgElevated,
-              ],
-            ),
-          ),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 132,
-                height: 132,
-                child: CoverImage(
-                  url: playlist.coverUrl,
-                  gradientSeed: playlist.gradientSeed,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.s5),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      playlist.badge,
-                      style: AppTypography.overline.copyWith(
-                        color: Colors.white.withValues(alpha: 0.8),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.s2),
-                    Text(
-                      playlist.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.titleL.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.s2),
-                    Text(
-                      playlist.intro?.isNotEmpty ?? false
-                          ? playlist.intro!
-                          : playlist.subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.body.copyWith(
-                        color: Colors.white.withValues(alpha: 0.82),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.s4),
-                    FilledButton.icon(
-                      onPressed: onPlayAll,
-                      icon: const Icon(Icons.play_arrow_rounded),
-                      label: const Text('播放'),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpacing.s5),
-        Row(
-          children: [
-            Expanded(
-              child: _TrackSearchField(
-                controller: searchController,
-                onChanged: onSearchChanged,
-              ),
-            ),
-            if (trackKeyword.isNotEmpty) ...[
-              const SizedBox(width: AppSpacing.s2),
-              IconButton(
-                tooltip: '清空搜索',
-                onPressed: () {
-                  searchController.clear();
-                  onSearchChanged('');
-                },
-                icon: Icon(Icons.close_rounded, color: colors.textSecondary),
-              ),
-            ],
-          ],
-        ),
-        if (isLoadingTracks) ...[
-          const SizedBox(height: AppSpacing.s3),
-          const LinearProgressIndicator(minHeight: 2),
-        ],
-        const SizedBox(height: AppSpacing.s4),
-        if (tracks.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(AppSpacing.s5),
-            decoration: BoxDecoration(
-              color: colors.bgElevated,
-              borderRadius: AppRadius.mdAll,
-            ),
-            child: Text(
-              trackKeyword.isNotEmpty ? '没有找到匹配的歌曲' : playlist.emptyText,
-              style: AppTypography.body.copyWith(color: colors.textSecondary),
-            ),
-          )
-        else
-          for (int i = 0; i < tracks.length; i++)
-            TrackRow(
-              index: i,
-              track: tracks[i],
-              isCurrent: currentTrackId == tracks[i].id,
-              isPlaying:
-                  isCurrentTrackPlaying && currentTrackId == tracks[i].id,
-              liked: playlist.kind == _PlaylistKind.folder,
-              onLike: onRemoveTrack == null
-                  ? null
-                  : () => onRemoveTrack!(tracks[i]),
-              onTap: () => onPlayTrack(tracks[i]),
-            ),
-      ],
-    );
-  }
-}
-
-enum _PlaylistKind { recent, downloads, folder }
-
-class _PlaylistViewData {
-  const _PlaylistViewData({
-    required this.id,
-    required this.title,
-    required this.subtitle,
-    required this.gradientSeed,
-    required this.kind,
-    this.mediaId,
-    this.coverUrl,
-    this.intro,
-    this.isPrivate = false,
-  });
-
-  factory _PlaylistViewData.recent(int count) {
-    return _PlaylistViewData(
-      id: 'recent',
-      title: '最近播放',
-      subtitle: '$count 首',
-      gradientSeed: 12,
-      kind: _PlaylistKind.recent,
-    );
-  }
-
-  factory _PlaylistViewData.downloads(int count) {
-    return _PlaylistViewData(
-      id: 'downloads',
-      mediaId: libraryDownloadsPlaylistId,
-      title: '我的下载',
-      subtitle: '$count 首',
-      gradientSeed: 18,
-      kind: _PlaylistKind.downloads,
-    );
-  }
-
-  factory _PlaylistViewData.folder(BiliFavoriteFolder folder) {
-    return _PlaylistViewData(
-      id: 'folder-${folder.mediaId}',
-      mediaId: folder.mediaId,
-      title: folder.title,
-      subtitle: '${folder.mediaCount} 首',
-      gradientSeed: folder.gradientSeed,
-      coverUrl: folder.coverUrl,
-      intro: folder.intro,
-      isPrivate: !folder.isPublic,
-      kind: _PlaylistKind.folder,
-    );
-  }
-
-  final String id;
-  final int? mediaId;
-  final String title;
-  final String subtitle;
-  final int gradientSeed;
-  final _PlaylistKind kind;
-  final String? coverUrl;
-  final String? intro;
-  final bool isPrivate;
-
-  String get badge => switch (kind) {
-    _PlaylistKind.recent => '自动歌单',
-    _PlaylistKind.downloads => '本地歌单',
-    _PlaylistKind.folder => 'B 站收藏夹',
-  };
-
-  String get emptyText => switch (kind) {
-    _PlaylistKind.recent => '还没有最近播放记录',
-    _PlaylistKind.downloads => '还没有已下载歌曲',
-    _PlaylistKind.folder => '这个歌单还没有内容',
-  };
-
-  IconData get trailingIcon {
-    if (isPrivate) return Icons.lock_outline_rounded;
-    return switch (kind) {
-      _PlaylistKind.recent => Icons.history_rounded,
-      _PlaylistKind.downloads => Icons.download_done_rounded,
-      _PlaylistKind.folder => Icons.chevron_right_rounded,
-    };
-  }
-}

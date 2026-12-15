@@ -5,6 +5,8 @@ import 'dart:ui';
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../diagnostics/runtime_diagnostics.dart';
+
 /// 全屏状态下，鼠标碰到任务栏区域时临时把窗口收窄到工作区，
 /// 让任务栏露出来；鼠标回到内容区后恢复全屏。
 ///
@@ -68,6 +70,11 @@ class DesktopTaskbarPeek {
       _fullRect = fullRect;
       _workRect = workRect;
       _enabled = true;
+      RuntimeDiagnostics.instance.event(
+        'PEEK',
+        'start full=${fullRect.width.toInt()}x${fullRect.height.toInt()} '
+        'work=${workRect.width.toInt()}x${workRect.height.toInt()}',
+      );
       _timer = Timer.periodic(pollInterval, (_) => unawaited(_tick()));
     } catch (_) {}
   }
@@ -93,7 +100,14 @@ class DesktopTaskbarPeek {
       final shouldReveal = insideFull && outsideWork;
 
       if (shouldReveal != _revealed) {
-        await windowManager.setBounds(shouldReveal ? workRect : fullRect);
+        final target = shouldReveal ? workRect : fullRect;
+        RuntimeDiagnostics.instance.event(
+          'PEEK',
+          'setBounds reveal=$shouldReveal '
+          'pos=${target.left.toInt()},${target.top.toInt()} '
+          'size=${target.width.toInt()}x${target.height.toInt()}',
+        );
+        await windowManager.setBounds(target);
         _revealed = shouldReveal;
       }
     } catch (_) {
@@ -113,6 +127,11 @@ class DesktopTaskbarPeek {
     final fullRect = _fullRect;
     _revealed = false;
     if (fullRect == null) return;
+    RuntimeDiagnostics.instance.event(
+      'PEEK',
+      'stop restoreFull size=${fullRect.width.toInt()}x'
+      '${fullRect.height.toInt()}',
+    );
     try {
       await windowManager.setBounds(fullRect);
     } catch (_) {}

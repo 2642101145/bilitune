@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
+import 'core/diagnostics/runtime_diagnostics.dart';
 import 'core/platform/notification_permission.dart';
 import 'core/platform/single_instance.dart';
 import 'core/platform/system_media_controls.dart';
@@ -23,6 +24,10 @@ Future<void> main() async {
       await WindowsSingleInstance.acquire() == null) {
     WindowsSingleInstance.focusRunningInstance();
     exit(0);
+  }
+
+  if (Platform.isWindows) {
+    await RuntimeDiagnostics.instance.start();
   }
 
   MediaKit.ensureInitialized();

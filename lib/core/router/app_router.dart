@@ -5,6 +5,7 @@ import '../../features/downloads/downloads_page.dart';
 import '../../features/discover/discover_page.dart';
 import '../../features/library/hidden_folders_page.dart';
 import '../../features/library/library_page.dart';
+import '../../features/library/playlist_detail_page.dart';
 import '../../features/search/search_page.dart';
 import '../../features/settings/settings_page.dart';
 import '../../features/shell/app_shell.dart';
@@ -145,7 +146,19 @@ final GoRouter appRouter = GoRouter(
         ),
         StatefulShellBranch(
           routes: [
-            GoRoute(path: '/library', builder: (_, _) => const LibraryPage()),
+            GoRoute(
+              path: '/library',
+              builder: (_, _) => const LibraryPage(),
+              routes: [
+                // 歌单详情留在本 branch 内，继承 shell 的 MiniPlayer + 底部 tabs。
+                GoRoute(
+                  path: 'playlist/:playlistId',
+                  builder: (_, state) => PlaylistDetailPage(
+                    playlistId: state.pathParameters['playlistId'] ?? 'recent',
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
         StatefulShellBranch(

@@ -85,7 +85,10 @@ class LibraryNotifier extends Notifier<LibraryState> {
 
     if (!_bootstrapped && !_skipNetworkBootstrap) {
       _bootstrapped = true;
-      unawaited(_bootstrap());
+      // 必须等 build() 返回初始 state 后再跑 _bootstrap：它第一行会读 state，
+      // 若此刻同步进入，切 tab 触发的 playback 重建会在同一 microtask 循环里
+      // ref.read(libraryProvider.notifier)，导致读到未初始化的 provider 而抛异常。
+      unawaited(Future<void>.microtask(() => _bootstrap()));
     }
 
     return const LibraryState();

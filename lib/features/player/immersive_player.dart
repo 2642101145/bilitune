@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../../core/diagnostics/runtime_diagnostics.dart';
 import '../../core/platform/taskbar_hotzone.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_dimens.dart';
@@ -117,11 +118,14 @@ class _ImmersivePlayerState extends ConsumerState<ImmersivePlayer> {
       final alreadyFullscreen = await windowManager.isFullScreen();
       if (!mounted) return;
       if (alreadyFullscreen) {
+        RuntimeDiagnostics.instance.event('FS', 'init already=true');
         setState(() => _isFullscreen = true);
         return;
       }
       if (!ref.read(playbackSettingsProvider).immersiveFullscreen) return;
+      RuntimeDiagnostics.instance.event('FS', 'init setFullScreen(true)');
       await windowManager.setFullScreen(true);
+      RuntimeDiagnostics.instance.event('FS', 'init fullscreen done');
       if (!mounted) {
         await windowManager.setFullScreen(false).catchError((_) {});
         return;
@@ -147,7 +151,9 @@ class _ImmersivePlayerState extends ConsumerState<ImmersivePlayer> {
         await _taskbarPeek?.stop(restoreFull: false);
         _taskbarPeek = null;
       }
+      RuntimeDiagnostics.instance.event('FS', 'toggle to=$next');
       await windowManager.setFullScreen(next);
+      RuntimeDiagnostics.instance.event('FS', 'toggle done=$next');
       if (!mounted) return;
       _restoreFullscreenOnClose = next;
       setState(() => _isFullscreen = next);
