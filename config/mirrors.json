@@ -3,7 +3,7 @@
   "sources": [
     {
       "id": "direct",
-      "label": "官方直连",
+      "label": "官方源",
       "prefix": ""
     },
     {
