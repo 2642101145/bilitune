@@ -146,6 +146,7 @@ class SettingsPage extends ConsumerWidget {
                   .read(playbackSettingsProvider.notifier)
                   .setHistoryLimit(value),
             ),
+            const _SleepTimerTile(),
           ],
         ),
         _Section(
@@ -1345,6 +1346,107 @@ String _equalizerFrequencyLabel(int frequency) {
 String _equalizerGainLabel(double gain) {
   final sign = gain > 0 ? '+' : '';
   return '$sign${gain.toStringAsFixed(1)} dB';
+}
+
+class _SleepTimerTile extends ConsumerStatefulWidget {
+  const _SleepTimerTile();
+
+  @override
+  ConsumerState<_SleepTimerTile> createState() => _SleepTimerTileState();
+}
+
+class _SleepTimerTileState extends ConsumerState<_SleepTimerTile> {
+  static const double _defaultMinutes = 30;
+  static const double _minMinutes = 5;
+  static const double _maxMinutes = 180;
+
+  double _minutes = _defaultMinutes;
+  bool _dragging = false;
+  bool _wasActive = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final sleep = ref.watch(sleepTimerProvider);
+    final isActive = sleep.isActive;
+
+    // 到点/取消后 provider 归零（active true→false）时把滑块拉回默认值，
+    // 保证"只生效一次"。必须在 build 里做：provider 变化走 rebuild 而非
+    // didUpdateWidget，后者只在父组件传入新配置时调用。
+    if (_wasActive && !isActive && !_dragging) {
+      _minutes = _defaultMinutes;
+    }
+    _wasActive = isActive;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.s4,
+        vertical: AppSpacing.s2,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.bedtime_outlined, color: colors.textSecondary),
+              const SizedBox(width: AppSpacing.s3),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '睡眠定时',
+                      style: AppTypography.body.copyWith(
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      isActive
+                          ? sleep.remainingLabel
+                          : '拖动选择时长，松手后开始倒计时，到点暂停播放',
+                      style: AppTypography.caption.copyWith(
+                        color: isActive ? colors.brand : colors.textTertiary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (isActive)
+                TextButton(
+                  onPressed: () =>
+                      ref.read(playbackProvider.notifier).cancelSleepTimer(),
+                  child: Text('取消', style: TextStyle(color: colors.brand)),
+                ),
+            ],
+          ),
+          Slider(
+            value: isActive && !_dragging
+                ? sleep.totalMinutes.clamp(
+                    _minMinutes.toInt(),
+                    _maxMinutes.toInt(),
+                  ).toDouble()
+                : _minutes,
+            min: _minMinutes,
+            max: _maxMinutes,
+            divisions: 35,
+            label: '${_minutes.round()} 分钟',
+            activeColor: colors.brand,
+            inactiveColor: colors.bgHighlight,
+            onChangeStart: (_) => _dragging = true,
+            onChanged: (value) => setState(() => _minutes = value),
+            onChangeEnd: (value) {
+              _dragging = false;
+              setState(() => _minutes = value);
+              ref
+                  .read(playbackProvider.notifier)
+                  .startSleepTimer(value.round());
+            },
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _EqualizerBandSlider extends StatefulWidget {

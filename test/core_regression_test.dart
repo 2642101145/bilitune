@@ -372,4 +372,29 @@ void main() {
       expect(tracks.length, 59);
     });
   });
+
+  group('SleepTimerState', () {
+    test('starts inactive and zeroed so the selector resets after firing', () {
+      const state = SleepTimerState();
+      expect(state.isActive, isFalse);
+      expect(state.totalMinutes, 0);
+      expect(state.remaining, Duration.zero);
+    });
+
+    test('remaining label shows minutes and seconds', () {
+      const active = SleepTimerState(
+        isActive: true,
+        totalMinutes: 30,
+        remaining: Duration(minutes: 12, seconds: 5),
+      );
+      expect(active.remainingLabel, '还剩 12 分 05 秒');
+
+      const secondsOnly = SleepTimerState(
+        isActive: true,
+        totalMinutes: 5,
+        remaining: Duration(seconds: 45),
+      );
+      expect(secondsOnly.remainingLabel, '还剩 45 秒');
+    });
+  });
 }

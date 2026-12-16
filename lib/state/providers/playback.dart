@@ -155,6 +155,52 @@ class PlaybackState {
   }
 }
 
+@immutable
+class SleepTimerState {
+  const SleepTimerState({
+    this.isActive = false,
+    this.totalMinutes = 0,
+    this.remaining = Duration.zero,
+  });
+
+  final bool isActive;
+  final int totalMinutes;
+  final Duration remaining;
+
+  String get remainingLabel {
+    final minutes = remaining.inMinutes;
+    final seconds = remaining.inSeconds % 60;
+    if (minutes >= 1) return '还剩 $minutes 分 ${seconds.toString().padLeft(2, '0')} 秒';
+    return '还剩 $seconds 秒';
+  }
+}
+
+/// 睡眠定时的显示状态。真正计时在 PlaybackNotifier，
+/// 这里只做只读镜像，避免每秒刷新 PlaybackState 触发持久化与系统媒体同步。
+class SleepTimerNotifier extends Notifier<SleepTimerState> {
+  @override
+  SleepTimerState build() => const SleepTimerState();
+
+  void update({
+    required bool isActive,
+    required int totalMinutes,
+    required Duration remaining,
+  }) {
+    state = SleepTimerState(
+      isActive: isActive,
+      totalMinutes: totalMinutes,
+      remaining: remaining,
+    );
+  }
+
+  void reset() => state = const SleepTimerState();
+}
+
+final sleepTimerProvider =
+    NotifierProvider<SleepTimerNotifier, SleepTimerState>(
+      SleepTimerNotifier.new,
+    );
+
 bool _sameEqualizerGains(List<double>? left, List<double>? right) {
   if (left == null || right == null) return left == right;
   if (left.length != right.length) return false;
@@ -185,6 +231,9 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   Timer? _bufferingFallbackTimer;
   Timer? _playbackPersistTimer;
   Timer? _systemMediaSyncTimer;
+  Timer? _sleepTimer;
+  DateTime? _sleepDeadline;
+  Duration _sleepTotal = Duration.zero;
   final _subscriptions = <StreamSubscription<dynamic>>[];
   final _random = Random();
   mk.Player? _player;
@@ -225,6 +274,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       _bufferingFallbackTimer?.cancel();
       _playbackPersistTimer?.cancel();
       _systemMediaSyncTimer?.cancel();
+      _sleepTimer?.cancel();
       for (final subscription in _subscriptions) {
         unawaited(subscription.cancel());
       }
@@ -571,6 +621,17 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     next(failedTrackIds: failedIds);
   }
 
+  /// 无论当前是否在播放都暂停（睡眠定时到点用，避免 togglePlay 误恢复）。
+  Future<void> pause() async {
+    if (state.source != null) {
+      if (state.isPlaying) await _ensurePlayer().pause();
+      return;
+    }
+    if (state.isPlaying) {
+      state = state.copyWith(isPlaying: false, isBuffering: false);
+    }
+  }
+
   Future<void> togglePlay() async {
     if (state.source != null) {
       await _ensurePlayer().playOrPause();
@@ -582,6 +643,51 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       return;
     }
     await _resumePlaybackState(state.copyWith(isPlaying: true));
+  }
+
+  /// 启动睡眠定时。minutes 会被夹到 1~240，重复调用会重设倒计时的起点。
+  /// 只生效一次：到点暂停后自动归零，不写入持久化设置。
+  void startSleepTimer(int minutes) {
+    final clamped = minutes.clamp(1, 240);
+    final total = Duration(minutes: clamped);
+    final deadline = DateTime.now().add(total);
+
+    _sleepTimer?.cancel();
+    _sleepTotal = total;
+    _sleepDeadline = deadline;
+    ref.read(sleepTimerProvider.notifier).update(
+      isActive: true,
+      totalMinutes: clamped,
+      remaining: total,
+    );
+    _sleepTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      _tickSleepTimer();
+    });
+  }
+
+  void cancelSleepTimer() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepDeadline = null;
+    _sleepTotal = Duration.zero;
+    ref.read(sleepTimerProvider.notifier).reset();
+  }
+
+  void _tickSleepTimer() {
+    final deadline = _sleepDeadline;
+    if (deadline == null) return;
+    final remaining = deadline.difference(DateTime.now());
+    if (remaining <= Duration.zero) {
+      // 先落暂停，再归零状态；顺序颠倒会让 UI 短暂显示"仍在倒计时但已停"。
+      unawaited(pause());
+      cancelSleepTimer();
+      return;
+    }
+    ref.read(sleepTimerProvider.notifier).update(
+      isActive: true,
+      totalMinutes: _sleepTotal.inMinutes,
+      remaining: remaining,
+    );
   }
 
   Future<void> seek(Duration position) async {
