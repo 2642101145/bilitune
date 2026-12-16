@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "id": "direct",
+      "label": "官方源",
+      "prefix": ""
+    },
+    {
+      "id": "ghfast",
+      "label": "ghfast 加速",
+      "prefix": "https://ghfast.top/"
+    },
+    {
+      "id": "fastgit",
+      "label": "fastgit 加速",
+      "prefix": "https://fastgit.cc/"
+    },
+    {
+      "id": "kdns",
+      "label": "kdns 加速",
+      "prefix": "https://xsadwsd.kdns.fr/"
+    },
+    {
+      "id": "ghproxy",
+      "label": "ghproxy 加速",
+      "prefix": "https://ghproxy.net/"
+    }
+  ]
+}

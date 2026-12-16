@@ -511,4 +511,95 @@ void main() {
       expect(await store.readLyricsCache('auto:t1'), isNull);
     });
   });
+
+  group('Mirror config', () {
+    test('parses sources and builds proxied download URLs', () {
+      final config = MirrorConfig.fromJson(<String, dynamic>{
+        'version': 2,
+        'sources': <dynamic>[
+          <String, dynamic>{
+            'id': 'direct',
+            'label': '官方源',
+            'prefix': '',
+          },
+          <String, dynamic>{
+            'id': 'ghfast',
+            'label': 'ghfast 加速',
+            'prefix': 'https://ghfast.top/',
+          },
+        ],
+      });
+      expect(config.version, 2);
+      expect(config.sources.length, 2);
+
+      final original = Uri.parse(
+        'https://github.com/2642101145/bilitune/releases/download/v1.0.2/app.apk',
+      );
+      expect(config.sources.first.buildUrl(original), original);
+      expect(
+        config.sources.last.buildUrl(original).toString(),
+        'https://ghfast.top/$original',
+      );
+    });
+
+    test('toJson round-trips through fromJson', () {
+      final restored = MirrorConfig.fromJson(
+        Map<String, dynamic>.from(MirrorConfig.fallback.toJson()),
+      );
+      expect(restored.sources.length, MirrorConfig.fallback.sources.length);
+      expect(restored.sources.first.prefix, '');
+      expect(restored.sources.last.id, 'ghproxy');
+    });
+
+    test('release asset parses github sha256 digest', () {
+      final asset = GithubReleaseAsset.fromJson(<String, dynamic>{
+        'name': 'app.apk',
+        'browser_download_url': 'https://example.com/app.apk',
+        'size': 123,
+        'digest': 'sha256:ABCDEF',
+      });
+      expect(asset.sha256, 'abcdef');
+    });
+
+    test('missing digest stays null for direct download', () {
+      final asset = GithubReleaseAsset.fromJson(<String, dynamic>{
+        'name': 'app.apk',
+        'browser_download_url': 'https://example.com/app.apk',
+      });
+      expect(asset.sha256, isNull);
+    });
+  });
+
+  group('AppUpdateState download progress', () {
+    test('clamps progress into 0..1 and formats the status label', () {
+      const state = AppUpdateState(
+        isDownloading: true,
+        receivedBytes: 50,
+        totalBytes: 200,
+      );
+      expect(state.downloadProgress, 0.25);
+      expect(state.label, '下载中 25%');
+
+      const over = AppUpdateState(
+        isDownloading: true,
+        receivedBytes: 300,
+        totalBytes: 200,
+      );
+      expect(over.downloadProgress, 1.0);
+
+      const unknown = AppUpdateState(
+        isDownloading: true,
+        receivedBytes: 50,
+        totalBytes: 0,
+      );
+      expect(unknown.downloadProgress, -1.0);
+      expect(unknown.label, '下载中...');
+    });
+
+    test('reports a completed download as installable', () {
+      const state = AppUpdateState(downloadedPath: '/tmp/bilitune.apk');
+      expect(state.label, '已下载，点此安装');
+      expect(state.downloadedPath, '/tmp/bilitune.apk');
+    });
+  });
 }

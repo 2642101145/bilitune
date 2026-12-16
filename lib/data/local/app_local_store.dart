@@ -19,6 +19,7 @@ class AppLocalStore {
   static const _hiddenFolderIdsKey = 'library.hidden_folder_ids';
   static const _lyricsCacheKey = 'cache.lyrics.v1';
   static const _folderTracksCacheKey = 'cache.folder_tracks.v1';
+  static const _mirrorConfigKey = 'cache.mirror_config.v1';
   static const _lyricsCacheMaxEntries = 48;
   static const _folderTracksCacheMaxEntries = 6;
 
@@ -28,6 +29,12 @@ class AppLocalStore {
 
   Future<void> saveThemeMode(String value) =>
       _prefs.setString(_themeModeKey, value);
+
+  /// 镜像配置缓存：网络不通时仍能用上次拉到的源列表。
+  Future<String?> readMirrorConfig() => _prefs.getString(_mirrorConfigKey);
+
+  Future<void> saveMirrorConfig(String value) =>
+      _prefs.setString(_mirrorConfigKey, value);
 
   Future<String?> readWindowCloseBehavior() =>
       _prefs.getString(_windowCloseBehaviorKey);

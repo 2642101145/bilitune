@@ -264,11 +264,12 @@ class SettingsPage extends ConsumerWidget {
         _Section(
           title: '缓存',
           children: [
+            // 纯展示项：缓存统计在进入设置页时已自动刷新，点击刷新只是摆设，
+            // 去掉 onTap 一并去掉误导性的 '>' 箭头。
             _NavTile(
               icon: Icons.storage_outlined,
               title: '缓存大小',
               value: cacheState.label,
-              onTap: () => ref.read(cacheProvider.notifier).refresh(),
             ),
             _NavTile(
               icon: Icons.delete_sweep_outlined,
@@ -377,10 +378,12 @@ class SettingsPage extends ConsumerWidget {
             ),
             _NavTile(
               icon: Icons.system_update_outlined,
-              title: '检查更新',
+              title: updateState.downloadedPath != null ? '安装已下载的更新' : '检查更新',
               value: updateState.label,
-              onTap: updateState.isChecking
+              onTap: updateState.isChecking || updateState.isDownloading
                   ? null
+                  : updateState.downloadedPath != null
+                  ? () async => _installDownloadedUpdate(context, ref)
                   : () async => _checkAndHandleUpdate(context, ref),
             ),
             if (updateState.errorMessage != null)
@@ -530,12 +533,18 @@ Future<void> _checkAndHandleUpdate(BuildContext context, WidgetRef ref) async {
     return;
   }
 
-  final confirmed = await _confirmInstallUpdate(context, result);
-  if (confirmed != true || !context.mounted) return;
+  final choice = await _confirmInstallUpdate(context, result);
+  if (choice == null || !context.mounted) return;
+  if (choice == _UpdateChoice.background) {
+    await _startBackgroundDownload(context, ref, result);
+    return;
+  }
   await _downloadAndInstallUpdate(context, ref, result);
 }
 
-Future<bool?> _confirmInstallUpdate(
+enum _UpdateChoice { cancel, install, background }
+
+Future<_UpdateChoice?> _confirmInstallUpdate(
   BuildContext context,
   UpdateCheckResult result,
 ) {
@@ -547,7 +556,7 @@ Future<bool?> _confirmInstallUpdate(
       ? '当前平台暂无安装包'
       : '${asset.name} · ${Format.bytes(asset.sizeBytes)}';
 
-  return showDialog<bool>(
+  return showDialog<_UpdateChoice>(
     context: context,
     builder: (dialogContext) {
       return AlertDialog(
@@ -588,11 +597,16 @@ Future<bool?> _confirmInstallUpdate(
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
+            onPressed: () => Navigator.of(dialogContext).pop(_UpdateChoice.cancel),
             child: const Text('取消'),
           ),
+          TextButton(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(_UpdateChoice.background),
+            child: const Text('后台下载'),
+          ),
           FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
+            onPressed: () => Navigator.of(dialogContext).pop(_UpdateChoice.install),
             child: const Text('下载并安装'),
           ),
         ],
@@ -632,20 +646,34 @@ Future<void> _downloadAndInstallUpdate(
   showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _BlockingProgressDialog(
-      title: '下载更新',
-      message: '正在下载 ${result.installerAsset?.name ?? '安装包'}',
-    ),
+    builder: (_) => const _DownloadProgressDialog(),
   );
 
   try {
-    final file = await updateNotifier.downloadInstaller(result.latestRelease);
+    await updateNotifier.startBackgroundDownload(result.latestRelease);
     if (context.mounted) {
       Navigator.of(context, rootNavigator: true).pop();
       progressVisible = false;
     }
 
-    final launched = await updateNotifier.launchInstaller(file.path);
+    final state = ref.read(appUpdateProvider);
+    final path = state.downloadedPath;
+    if (path == null) {
+      if (updateNotifier.lastDownloadCancelled) return;
+      final error = state.downloadError ?? '下载失败';
+      if (context.mounted) {
+        showAppToast(
+          context,
+          message: '更新下载失败：$error',
+          icon: Icons.error_outline_rounded,
+          accentColor: colors.error,
+          duration: const Duration(seconds: 5),
+        );
+      }
+      return;
+    }
+
+    final launched = await updateNotifier.launchInstaller(path);
     if (!context.mounted) return;
     showAppToast(
       context,
@@ -668,6 +696,66 @@ Future<void> _downloadAndInstallUpdate(
       duration: const Duration(seconds: 5),
     );
   }
+}
+
+/// 后台下载：不弹阻塞对话框，进度仍写入 appUpdateProvider。
+/// 下载完成时若仍停留在本页则弹 toast；否则设置页的「检查更新」项
+/// 会显示「已下载，点此安装」，用户回来点一下即可安装。
+Future<void> _startBackgroundDownload(
+  BuildContext context,
+  WidgetRef ref,
+  UpdateCheckResult result,
+) async {
+  final notifier = ref.read(appUpdateProvider.notifier);
+  await notifier.startBackgroundDownload(result.latestRelease);
+  if (!context.mounted) return;
+
+  final state = ref.read(appUpdateProvider);
+  if (state.downloadedPath != null) {
+    showAppToast(
+      context,
+      message: '${result.latestRelease.tagName} 已下载完成，点「检查更新」安装',
+      icon: Icons.download_done_rounded,
+      accentColor: context.colors.success,
+      duration: const Duration(seconds: 5),
+    );
+  } else if (state.downloadError != null) {
+    showAppToast(
+      context,
+      message: '后台下载失败：${state.downloadError}',
+      icon: Icons.error_outline_rounded,
+      accentColor: context.colors.error,
+      duration: const Duration(seconds: 5),
+    );
+  }
+}
+
+Future<void> _installDownloadedUpdate(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  final colors = context.colors;
+  final notifier = ref.read(appUpdateProvider.notifier);
+  final path = ref.read(appUpdateProvider).downloadedPath;
+  if (path == null) return;
+
+  if (Platform.isAndroid && !await notifier.canInstallApk()) {
+    if (!context.mounted) return;
+    final openSettings = await _confirmAndroidInstallPermission(context);
+    if (openSettings == true) await notifier.openInstallSettings();
+    return;
+  }
+
+  final launched = await notifier.launchInstaller(path);
+  if (!context.mounted) return;
+  showAppToast(
+    context,
+    message: launched ? '已打开系统安装界面' : '无法打开安装包',
+    icon: launched
+        ? Icons.system_update_alt_rounded
+        : Icons.error_outline_rounded,
+    accentColor: launched ? colors.success : colors.error,
+  );
 }
 
 Future<bool?> _confirmAndroidInstallPermission(BuildContext context) {
@@ -700,38 +788,74 @@ Future<bool?> _confirmAndroidInstallPermission(BuildContext context) {
   );
 }
 
-class _BlockingProgressDialog extends StatelessWidget {
-  const _BlockingProgressDialog({required this.title, required this.message});
-
-  final String title;
-  final String message;
+class _DownloadProgressDialog extends ConsumerWidget {
+  const _DownloadProgressDialog();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
+    final state = ref.watch(appUpdateProvider);
+    final progress = state.downloadProgress;
+    // 已经收到字节就至少显示 1%，避免 0.16% 四舍五入成 0% 让人以为卡住。
+    final percent = progress < 0
+        ? 0
+        : state.receivedBytes > 0
+        ? (progress * 100).round().clamp(1, 100)
+        : 0;
+    final sizeLabel = progress < 0
+        ? Format.bytes(state.receivedBytes)
+        : '${Format.bytes(state.receivedBytes)} / ${Format.bytes(state.totalBytes)}';
+
     return AlertDialog(
       backgroundColor: colors.bgElevated,
       title: Text(
-        title,
+        '下载更新',
         style: AppTypography.titleM.copyWith(color: colors.textPrimary),
       ),
-      content: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SizedBox(
-            width: 24,
-            height: 24,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-          const SizedBox(width: AppSpacing.s4),
-          Flexible(
-            child: Text(
-              message,
-              style: AppTypography.body.copyWith(color: colors.textSecondary),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 260),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              progress < 0 ? '正在连接...' : '已下载 $percent%',
+              style: AppTypography.body.copyWith(color: colors.textPrimary),
             ),
-          ),
-        ],
+            const SizedBox(height: AppSpacing.s2),
+            LinearProgressIndicator(
+              value: progress < 0 ? null : progress,
+              color: colors.brand,
+              backgroundColor: colors.bgHighlight,
+              minHeight: 6,
+            ),
+            const SizedBox(height: AppSpacing.s2),
+            Text(
+              sizeLabel,
+              style: AppTypography.caption.copyWith(color: colors.textTertiary),
+            ),
+            if (state.downloadSource != null)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.s1),
+                child: Text(
+                  '当前源：${state.downloadSource}',
+                  style: AppTypography.caption.copyWith(
+                    color: colors.textTertiary,
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            ref.read(appUpdateProvider.notifier).cancelDownload();
+            Navigator.of(context, rootNavigator: true).pop();
+          },
+          child: const Text('取消'),
+        ),
+      ],
     );
   }
 }
