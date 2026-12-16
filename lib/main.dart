@@ -8,6 +8,8 @@ import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
 import 'core/diagnostics/runtime_diagnostics.dart';
+import 'core/performance/performance_policy.dart';
+import 'core/platform/device_profile.dart';
 import 'core/platform/notification_permission.dart';
 import 'core/platform/single_instance.dart';
 import 'core/platform/system_media_controls.dart';
@@ -33,7 +35,14 @@ Future<void> main() async {
   MediaKit.ensureInitialized();
   await SystemMediaControls.instance.initialize();
   await NotificationPermission.requestIfNeeded();
-  final bootstrap = await _loadBootstrapState();
+  final deviceProfile = await DeviceProfile.load();
+  final defaultLowPerformance = deviceProfile.isLowEnd;
+  final bootstrap = await _loadBootstrapState(
+    defaultLowPerformance: defaultLowPerformance,
+  );
+  applyImageCachePolicy(
+    bootstrap.playbackSettings?.lowPerformanceMode ?? defaultLowPerformance,
+  );
 
   if (Platform.isWindows) {
     await windowManager.ensureInitialized();
@@ -67,25 +76,44 @@ Future<void> main() async {
   );
 }
 
-Future<_BootstrapState> _loadBootstrapState() async {
+Future<_BootstrapState> _loadBootstrapState({
+  bool defaultLowPerformance = false,
+}) async {
   try {
     final store = AppLocalStore(SharedPreferencesAsync());
-    final playbackSettings = await store.readPlaybackSettings();
-    final downloadSettings = await store.readDownloadSettings();
-    final playback = await store.readPlaybackState();
-    final hotkeys = await store.readWindowsHotkeys();
+    // 四项互不依赖，并行读取缩短冷启动；非 Windows 不读 Windows 热键。
+    final results = await Future.wait<Object?>(<Future<Object?>>[
+      store.readPlaybackSettings(),
+      store.readDownloadSettings(),
+      store.readPlaybackState(),
+      if (Platform.isWindows)
+        store.readWindowsHotkeys()
+      else
+        Future<Object?>.value(const <Map<String, dynamic>>[]),
+    ]);
+    final playbackSettingsRaw = results[0] as Map<String, dynamic>?;
+    final downloadSettingsRaw = results[1] as Map<String, dynamic>?;
+    final playbackRaw = results[2] as Map<String, dynamic>?;
+    final hotkeysRaw = results[3] as List<Map<String, dynamic>>;
     return _BootstrapState(
-      playbackSettings: playbackSettings == null
+      playbackSettings: playbackSettingsRaw == null
+          ? PlaybackSettings(lowPerformanceMode: defaultLowPerformance)
+          : PlaybackSettings.fromJson(
+              playbackSettingsRaw,
+              lowPerformanceDefault: defaultLowPerformance,
+            ),
+      downloadSettings: downloadSettingsRaw == null
           ? null
-          : PlaybackSettings.fromJson(playbackSettings),
-      downloadSettings: downloadSettings == null
-          ? null
-          : DownloadSettings.fromJson(downloadSettings),
-      playback: playback == null ? null : PlaybackState.fromJson(playback),
-      hotkeys: _decodeWindowsHotkeys(hotkeys),
+          : DownloadSettings.fromJson(downloadSettingsRaw),
+      playback: playbackRaw == null ? null : PlaybackState.fromJson(playbackRaw),
+      hotkeys: _decodeWindowsHotkeys(hotkeysRaw),
     );
   } catch (_) {
-    return const _BootstrapState();
+    return _BootstrapState(
+      playbackSettings: PlaybackSettings(
+        lowPerformanceMode: defaultLowPerformance,
+      ),
+    );
   }
 }
 

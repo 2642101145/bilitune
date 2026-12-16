@@ -55,6 +55,7 @@ class _BiliTuneAppState extends ConsumerState<BiliTuneApp>
   @override
   Widget build(BuildContext context) {
     final themeMode = ref.watch(themeModeProvider);
+    final lowPerformanceMode = ref.watch(lowPerformanceModeProvider);
     ref.listen(playbackProvider, (_, next) {
       if (Platform.isWindows) unawaited(_syncTray(next));
     });
@@ -72,6 +73,10 @@ class _BiliTuneAppState extends ConsumerState<BiliTuneApp>
       backButtonDispatcher: safeBackButtonDispatcher,
       builder: (context, child) {
         final content = child ?? const SizedBox.shrink();
+        // 低性能模式直接跳过启动揭示动画，避免冷启动 2 秒全屏重绘和首屏阻塞。
+        if (lowPerformanceMode) {
+          return Platform.isWindows ? ExcludeSemantics(child: content) : content;
+        }
         final app = Stack(
           children: [
             content,

@@ -101,6 +101,7 @@ class PlaybackSettings {
     this.equalizerPreset = EqualizerPreset.flat,
     this.equalizerGains = const <double>[0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     this.historyLimit = 100,
+    this.lowPerformanceMode = false,
   });
 
   final AudioQualityPreference audioQuality;
@@ -114,6 +115,10 @@ class PlaybackSettings {
   final List<double> equalizerGains;
   final int historyLimit;
 
+  /// 低性能模式：跳过启动动画、简化沉浸页、降低播放器缓冲与刷新频率，
+  /// 面向 2GB 内存 / 低端 CPU 设备（如 Shanling M3X）。
+  final bool lowPerformanceMode;
+
   PlaybackSettings copyWith({
     AudioQualityPreference? audioQuality,
     double? playbackSpeed,
@@ -125,6 +130,7 @@ class PlaybackSettings {
     EqualizerPreset? equalizerPreset,
     List<double>? equalizerGains,
     int? historyLimit,
+    bool? lowPerformanceMode,
   }) {
     return PlaybackSettings(
       audioQuality: audioQuality ?? this.audioQuality,
@@ -142,6 +148,7 @@ class PlaybackSettings {
           ? this.equalizerGains
           : List<double>.from(equalizerGains),
       historyLimit: historyLimit ?? this.historyLimit,
+      lowPerformanceMode: lowPerformanceMode ?? this.lowPerformanceMode,
     );
   }
 
@@ -157,10 +164,14 @@ class PlaybackSettings {
       'equalizerPreset': equalizerPreset.name,
       'equalizerGains': equalizerGains,
       'historyLimit': historyLimit,
+      'lowPerformanceMode': lowPerformanceMode,
     };
   }
 
-  factory PlaybackSettings.fromJson(Map<String, dynamic> json) {
+  factory PlaybackSettings.fromJson(
+    Map<String, dynamic> json, {
+    bool lowPerformanceDefault = false,
+  }) {
     return PlaybackSettings(
       audioQuality: _enumFromName(
         AudioQualityPreference.values,
@@ -188,6 +199,9 @@ class PlaybackSettings {
       ),
       equalizerGains: normalizeEqualizerGains(json['equalizerGains']),
       historyLimit: _clampHistoryLimit(json['historyLimit']),
+      lowPerformanceMode: json.containsKey('lowPerformanceMode')
+          ? json['lowPerformanceMode'] == true
+          : lowPerformanceDefault,
     );
   }
 }
@@ -331,7 +345,14 @@ class PlaybackSettingsNotifier extends Notifier<PlaybackSettings> {
   Future<void> _load() async {
     try {
       final raw = await ref.read(appLocalStoreProvider).readPlaybackSettings();
-      if (raw != null) state = PlaybackSettings.fromJson(raw);
+      if (raw != null) {
+        // 旧版本保存的设置 JSON 没有 lowPerformanceMode 字段，此时沿用
+        // bootstrap 按设备能力算出的默认值，不能被 fromJson 的 false 覆盖。
+        state = PlaybackSettings.fromJson(
+          raw,
+          lowPerformanceDefault: state.lowPerformanceMode,
+        );
+      }
     } catch (_) {}
   }
 
@@ -383,6 +404,12 @@ class PlaybackSettingsNotifier extends Notifier<PlaybackSettings> {
     }
   }
 
+  Future<void> setLowPerformanceMode(bool value) async {
+    if (state.lowPerformanceMode == value) return;
+    await _update(state.copyWith(lowPerformanceMode: value));
+    applyImageCachePolicy(value);
+  }
+
   Future<void> _update(PlaybackSettings next) async {
     state = next;
     await ref.read(appLocalStoreProvider).savePlaybackSettings(next.toJson());
@@ -393,6 +420,13 @@ final playbackSettingsProvider =
     NotifierProvider<PlaybackSettingsNotifier, PlaybackSettings>(
       PlaybackSettingsNotifier.new,
     );
+
+/// 低性能模式开关的只读镜像，供各页面/播放器组件 watch。
+final lowPerformanceModeProvider = Provider<bool>(
+  (ref) => ref.watch(
+    playbackSettingsProvider.select((state) => state.lowPerformanceMode),
+  ),
+);
 
 @immutable
 class DownloadSettings {
@@ -608,6 +642,7 @@ class CacheNotifier extends Notifier<CacheState> {
     try {
       final directory = await _managedCacheDirectory();
       await _deleteDirectoryContents(directory);
+      await ref.read(appLocalStoreProvider).clearMediaCaches();
       await refresh();
     } catch (error) {
       state = state.copyWith(isLoading: false, errorMessage: error.toString());

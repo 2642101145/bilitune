@@ -240,7 +240,19 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   Future<void>? _playerConfiguration;
   DateTime? _lastPlaybackPersistAt;
   DateTime? _lastSystemMediaSyncAt;
+  Duration? _lastPositionEmit;
   bool _handledBootstrap = false;
+
+  bool get _lowPerformanceMode =>
+      ref.read(playbackSettingsProvider).lowPerformanceMode;
+
+  Duration get _effectivePlaybackPersistInterval => _lowPerformanceMode
+      ? _lowPerformancePlaybackPersistInterval
+      : _playbackPersistInterval;
+
+  Duration get _effectiveSystemMediaSyncInterval => _lowPerformanceMode
+      ? _lowPerformanceSystemMediaSyncInterval
+      : _systemMediaSyncInterval;
 
   @override
   PlaybackState build() {
@@ -257,6 +269,10 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
           );
       if (audioSettingsChanged) {
         unawaited(_applyPlaybackSettings(next));
+      }
+      if (previous?.lowPerformanceMode != next.lowPerformanceMode) {
+        _lastPositionEmit = null;
+        unawaited(_applyMpvPerformanceSettings(next.lowPerformanceMode));
       }
     });
     listenSelf((previous, next) {
@@ -305,18 +321,25 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
 
     final now = DateTime.now();
     final last = _lastPlaybackPersistAt;
-    if (last == null || now.difference(last) >= _playbackPersistInterval) {
+    final interval = _effectivePlaybackPersistInterval;
+    if (last == null || now.difference(last) >= interval) {
       unawaited(_persistPlaybackStateNow(playback));
       return;
     }
 
     _playbackPersistTimer ??= Timer(
-      _playbackPersistInterval - now.difference(last),
+      interval - now.difference(last),
       () {
         _playbackPersistTimer = null;
         unawaited(_persistPlaybackStateNow(state));
       },
     );
+  }
+
+  bool _queueChanged(List<Track> previous, List<Track> current) {
+    if (identical(previous, current)) return false;
+    if (previous.length != current.length) return true;
+    return _queueKey(previous) != _queueKey(current);
   }
 
   bool _shouldPersistPlaybackImmediately(
@@ -326,7 +349,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     if (previous == null) return true;
     return previous.track?.id != playback.track?.id ||
         previous.source?.url != playback.source?.url ||
-        _queueKey(previous.queue) != _queueKey(playback.queue) ||
+        _queueChanged(previous.queue, playback.queue) ||
         previous.isPlaying != playback.isPlaying ||
         previous.shuffle != playback.shuffle ||
         previous.repeat != playback.repeat ||
@@ -382,9 +405,17 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
         state = state.copyWith(bufferingPercentage: bufferingPercentage);
       }),
       player.stream.position.listen((position) {
-        if (state.source != null) {
-          state = state.copyWith(position: position);
+        if (state.source == null) return;
+        if (_lowPerformanceMode) {
+          final last = _lastPositionEmit;
+          if (last != null &&
+              (position - last).abs() <
+                  const Duration(milliseconds: 500)) {
+            return;
+          }
         }
+        _lastPositionEmit = position;
+        state = state.copyWith(position: position);
       }),
       player.stream.duration.listen((duration) {
         if (duration > Duration.zero) {
@@ -430,7 +461,10 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   Future<void> _configurePlayer(mk.Player player) async {
     final platform = player.platform;
     if (platform is! mk.NativePlayer) return;
-    for (final entry in _streamingMpvProperties.entries) {
+    final lowPerformance = _lowPerformanceMode;
+    for (final entry in _streamingMpvProperties(
+      lowPerformance: lowPerformance,
+    ).entries) {
       try {
         await platform.setProperty(entry.key, entry.value);
       } catch (_) {}
@@ -440,6 +474,17 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       await platform.setProperty('cache-dir', cacheDirectory.path);
     } catch (_) {}
     await _applyAudioFilters(ref.read(playbackSettingsProvider));
+  }
+
+  Future<void> _applyMpvPerformanceSettings(bool lowPerformance) async {
+    final platform = _player?.platform;
+    if (platform is! mk.NativePlayer) return;
+    final properties = _streamingMpvProperties(lowPerformance: lowPerformance);
+    for (final key in _runtimeMpvPerformanceKeys) {
+      try {
+        await platform.setProperty(key, properties[key]!);
+      } catch (_) {}
+    }
   }
 
   Future<void> _applyPlaybackSettings(PlaybackSettings settings) async {
@@ -843,13 +888,14 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
 
     final now = DateTime.now();
     final last = _lastSystemMediaSyncAt;
-    if (last == null || now.difference(last) >= _systemMediaSyncInterval) {
+    final interval = _effectiveSystemMediaSyncInterval;
+    if (last == null || now.difference(last) >= interval) {
       _syncSystemMediaNow(playback);
       return;
     }
 
     _systemMediaSyncTimer ??= Timer(
-      _systemMediaSyncInterval - now.difference(last),
+      interval - now.difference(last),
       () {
         _systemMediaSyncTimer = null;
         _syncSystemMediaNow(state);
@@ -863,7 +909,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   ) {
     if (previous == null) return true;
     return previous.track?.id != playback.track?.id ||
-        _queueKey(previous.queue) != _queueKey(playback.queue) ||
+        _queueChanged(previous.queue, playback.queue) ||
         previous.isPlaying != playback.isPlaying ||
         previous.isBuffering != playback.isBuffering ||
         previous.mediaDuration != playback.mediaDuration ||
@@ -903,9 +949,15 @@ final nowPlayingLyricsProvider = FutureProvider<List<LyricLine>>((ref) async {
     playbackSettingsProvider.select((state) => state.lyricsSourcePreference),
   );
   if (track == null) return const <LyricLine>[];
-  return ref
+  final local = ref.read(appLocalStoreProvider);
+  final cacheKey = '${sourcePreference.name}:${track.id}';
+  final cached = await local.readLyricsCache(cacheKey);
+  if (cached != null) return cached;
+  final lines = await ref
       .read(biliMusicRepositoryProvider)
       .trackLyrics(track, sourcePreference: sourcePreference);
+  unawaited(local.saveLyricsCache(cacheKey, lines));
+  return lines;
 });
 
 final nowPlayingRelatedProvider = FutureProvider<List<Track>>((ref) async {

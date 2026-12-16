@@ -16,7 +16,11 @@ class SystemMediaControls extends audio.BaseAudioHandler {
   Future<void> Function()? _onPrevious;
   Future<void> Function(Duration position)? _onSeek;
   String? _lastQueueKey;
+  List<Track>? _lastQueueRef;
+  String? _lastQueueIndexTrackId;
+  int? _lastQueueIndex;
   String? _lastMediaItemKey;
+  Track? _lastTrackRef;
 
   Future<void> initialize() async {
     if (!Platform.isAndroid || _initialized) return;
@@ -61,22 +65,40 @@ class SystemMediaControls extends audio.BaseAudioHandler {
   }) {
     if (!_initialized) return;
 
-    final queueKey = queue.map(_mediaItemKey).join('\u001f');
-    if (queueKey != _lastQueueKey) {
-      _lastQueueKey = queueKey;
-      final mediaItems = queue.map(_toMediaItem).toList(growable: false);
-      this.queue.add(mediaItems);
+    // 队列/当前曲目对象未变时跳过字符串拼接与索引查找，播放中每秒同步
+    // 不再对整条队列做 map+join（大歌单在低端机上很贵）。
+    if (!identical(queue, _lastQueueRef)) {
+      _lastQueueRef = queue;
+      _lastQueueIndexTrackId = null;
+      _lastQueueIndex = null;
+      final queueKey = queue.map(_mediaItemKey).join('\u001f');
+      if (queueKey != _lastQueueKey) {
+        _lastQueueKey = queueKey;
+        final mediaItems = queue.map(_toMediaItem).toList(growable: false);
+        this.queue.add(mediaItems);
+      }
     }
 
-    final mediaItemKey = track == null ? null : _mediaItemKey(track);
-    if (mediaItemKey != _lastMediaItemKey) {
-      _lastMediaItemKey = mediaItemKey;
-      mediaItem.add(track == null ? null : _toMediaItem(track));
+    if (!identical(track, _lastTrackRef)) {
+      _lastTrackRef = track;
+      final mediaItemKey = track == null ? null : _mediaItemKey(track);
+      if (mediaItemKey != _lastMediaItemKey) {
+        _lastMediaItemKey = mediaItemKey;
+        mediaItem.add(track == null ? null : _toMediaItem(track));
+      }
     }
 
-    final queueIndex = track == null
-        ? -1
-        : queue.indexWhere((item) => item.id == track.id);
+    int queueIndex = -1;
+    final trackId = track?.id;
+    if (trackId != null) {
+      if (_lastQueueIndexTrackId == trackId && _lastQueueIndex != null) {
+        queueIndex = _lastQueueIndex!;
+      } else {
+        queueIndex = queue.indexWhere((item) => item.id == trackId);
+        _lastQueueIndexTrackId = trackId;
+        _lastQueueIndex = queueIndex;
+      }
+    }
 
     playbackState.add(
       audio.PlaybackState(

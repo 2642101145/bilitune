@@ -83,30 +83,53 @@ bool get _skipNetworkBootstrap =>
     Platform.environment['FLUTTER_TEST'] == 'true';
 
 const _playerBufferSize = 128 * 1024 * 1024;
-const _streamingMpvProperties = <String, String>{
-  'cache': 'yes',
-  'cache-on-disk': 'yes',
-  'demuxer-max-bytes': '$_playerBufferSize',
-  'demuxer-max-back-bytes': '$_playerBufferSize',
-  'demuxer-readahead-secs': '60',
-  'cache-pause': 'yes',
-  'cache-pause-wait': '3',
-  'cache-pause-initial': 'yes',
-};
+const _lowPerformancePlayerBufferSize = 16 * 1024 * 1024;
+
+/// mpv 流式播放缓冲属性。低性能模式降到 16MB / 15s 预读，避免 2GB 设备
+/// 在一首在线音频上就预占 256MB+ 缓冲内存。
+Map<String, String> _streamingMpvProperties({required bool lowPerformance}) {
+  final maxBytes = lowPerformance
+      ? _lowPerformancePlayerBufferSize
+      : _playerBufferSize;
+  return <String, String>{
+    'cache': 'yes',
+    'cache-on-disk': 'yes',
+    'demuxer-max-bytes': '$maxBytes',
+    'demuxer-max-back-bytes': '$maxBytes',
+    'demuxer-readahead-secs': lowPerformance ? '15' : '60',
+    'cache-pause': 'yes',
+    'cache-pause-wait': '3',
+    'cache-pause-initial': 'yes',
+  };
+}
+
+/// 运行时动态生效的 mpv 性能属性（bufferSize 只能在创建 Player 时指定）。
+const _runtimeMpvPerformanceKeys = <String>[
+  'demuxer-max-bytes',
+  'demuxer-max-back-bytes',
+  'demuxer-readahead-secs',
+];
+
 const _biliPlaybackHeaders = <String, String>{
   'User-Agent': biliUserAgent,
   'Referer': biliReferer,
   'Origin': 'https://www.bilibili.com',
 };
 const _playbackPersistInterval = Duration(seconds: 4);
+const _lowPerformancePlaybackPersistInterval = Duration(seconds: 30);
 const _systemMediaSyncInterval = Duration(seconds: 1);
+const _lowPerformanceSystemMediaSyncInterval = Duration(seconds: 5);
 
 final mediaPlayerProvider = Provider<mk.Player>((ref) {
   mk.MediaKit.ensureInitialized();
+  final lowPerformance = ref.read(playbackSettingsProvider).lowPerformanceMode;
+  final bufferSize = lowPerformance
+      ? _lowPerformancePlayerBufferSize
+      : _playerBufferSize;
   final player = mk.Player(
-    configuration: const mk.PlayerConfiguration(
+    configuration: mk.PlayerConfiguration(
       title: 'BiliTune',
-      bufferSize: _playerBufferSize,
+      bufferSize: bufferSize,
     ),
   );
   ref.onDispose(() => unawaited(player.dispose()));

@@ -166,14 +166,18 @@ class _ImmersivePlayerState extends ConsumerState<ImmersivePlayer> {
     const colors = BiliColors.dark;
     final media = MediaQuery.sizeOf(context);
     final compact = media.width < 720;
+    final lowPerformanceMode = ref.watch(lowPerformanceModeProvider);
     final defaultTheme = ref.watch(
       playbackSettingsProvider.select((state) => state.immersiveDefaultTheme),
     );
-    if (!_themeManuallyChanged) {
+    if (lowPerformanceMode) {
+      // 低性能模式强制使用简洁主题，避免全屏模糊、毛玻璃与无限重绘主题。
+      _themeMode = _ImmersiveThemeMode.standard;
+    } else if (!_themeManuallyChanged) {
       _themeMode = _themeModeFromPreference(defaultTheme);
     }
     final track = ref.watch(playbackProvider.select((state) => state.track));
-    _schedulePalette(track);
+    _schedulePalette(track, lowPerformance: lowPerformanceMode);
 
     final seedColor = _seedColor(track?.gradientSeed ?? 0);
     final baseColor = _coverColor ?? seedColor;
@@ -201,7 +205,8 @@ class _ImmersivePlayerState extends ConsumerState<ImmersivePlayer> {
             ),
             child: Stack(
               children: [
-                _BlurredCoverBackdrop(track: track, vinyl: _themeMode.isVinyl),
+                if (!lowPerformanceMode)
+                  _BlurredCoverBackdrop(track: track, vinyl: _themeMode.isVinyl),
                 DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: RadialGradient(
@@ -234,11 +239,12 @@ class _ImmersivePlayerState extends ConsumerState<ImmersivePlayer> {
                   ),
                   child: const SizedBox.expand(),
                 ),
-                _AudioBars(
-                  color: palette.glow,
-                  vinyl: _themeMode.isVinyl,
-                  track: track,
-                ),
+                if (!lowPerformanceMode)
+                  _AudioBars(
+                    color: palette.glow,
+                    vinyl: _themeMode.isVinyl,
+                    track: track,
+                  ),
                 _ImmersiveBody(
                   track: track,
                   mode: _themeMode,
@@ -250,6 +256,7 @@ class _ImmersivePlayerState extends ConsumerState<ImmersivePlayer> {
                   mode: _themeMode,
                   compact: compact,
                   fullscreen: _isFullscreen,
+                  lowPerformance: lowPerformanceMode,
                   onClose: () => Navigator.of(context).pop(),
                   onToggleTheme: _cycleTheme,
                   onToggleFullscreen: _toggleFullscreen,
@@ -282,6 +289,7 @@ class _ImmersivePlayerState extends ConsumerState<ImmersivePlayer> {
   }
 
   void _cycleTheme() {
+    if (ref.read(lowPerformanceModeProvider)) return;
     setState(() {
       _themeManuallyChanged = true;
       _themeMode = switch (_themeMode) {
@@ -294,14 +302,28 @@ class _ImmersivePlayerState extends ConsumerState<ImmersivePlayer> {
     });
   }
 
-  void _schedulePalette(Track? track) {
+  static final Map<String, Color> _dominantColorCache = <String, Color>{};
+
+  void _schedulePalette(Track? track, {bool lowPerformance = false}) {
     final key = '${track?.id ?? ''}:${track?.coverUrl ?? ''}';
     if (_paletteKey == key) return;
     _paletteKey = key;
     _coverColor = _seedColor(track?.gradientSeed ?? 0);
+    if (lowPerformance) return;
+    final url = track?.coverUrl;
+    if (url == null || url.isEmpty) return;
+    final cached = _dominantColorCache[url];
+    if (cached != null) {
+      _coverColor = cached;
+      return;
+    }
     unawaited(
       _extractDominantColor(track).then((color) {
         if (!mounted || _paletteKey != key) return;
+        if (_dominantColorCache.length >= 48) {
+          _dominantColorCache.remove(_dominantColorCache.keys.first);
+        }
+        _dominantColorCache[url] = color;
         setState(() => _coverColor = color);
       }),
     );
@@ -311,6 +333,8 @@ class _ImmersivePlayerState extends ConsumerState<ImmersivePlayer> {
     final fallback = _seedColor(track?.gradientSeed ?? 0);
     final url = track?.coverUrl;
     if (url == null || url.isEmpty) return fallback;
+    final cached = _dominantColorCache[url];
+    if (cached != null) return cached;
 
     try {
       final provider = ResizeImage(NetworkImage(url), width: 64, height: 64);
@@ -596,6 +620,7 @@ class _AudioBarsState extends ConsumerState<_AudioBars>
   late final AnimationController _controller;
   late List<_AudioBarSeed> _seeds;
   late String _patternKey;
+  bool _wantAnimate = false;
 
   @override
   void initState() {
@@ -603,7 +628,10 @@ class _AudioBarsState extends ConsumerState<_AudioBars>
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 37),
-    )..repeat();
+    );
+    final playback = ref.read(playbackProvider);
+    _wantAnimate = playback.isPlaying || playback.isBuffering;
+    if (_wantAnimate) _controller.repeat();
     _patternKey = _buildPatternKey();
     _seeds = _buildSeeds();
   }
@@ -638,6 +666,20 @@ class _AudioBarsState extends ConsumerState<_AudioBars>
         ),
       ),
     );
+
+    // 暂停/停止时停掉 60fps 动画，避免低端机在后台页白耗 CPU/GPU。
+    final shouldAnimate = snapshot.isPlaying || snapshot.isBuffering;
+    if (shouldAnimate != _wantAnimate) {
+      _wantAnimate = shouldAnimate;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (_wantAnimate) {
+          if (!_controller.isAnimating) _controller.repeat();
+        } else if (_controller.isAnimating) {
+          _controller.stop();
+        }
+      });
+    }
 
     return Positioned(
       left: 0,
@@ -857,14 +899,21 @@ class _BlurredCoverBackdrop extends StatelessWidget {
     final url = track?.coverUrl;
     if (url == null || url.isEmpty) return const SizedBox.expand();
     return Positioned.fill(
-      child: AnimatedOpacity(
-        opacity: vinyl ? 0.18 : 0.28,
-        duration: AppDuration.slow,
-        child: ImageFiltered(
-          imageFilter: ui.ImageFilter.blur(sigmaX: 38, sigmaY: 38),
-          child: Transform.scale(
-            scale: 1.16,
-            child: CachedNetworkImage(imageUrl: url, fit: BoxFit.cover),
+      child: RepaintBoundary(
+        child: AnimatedOpacity(
+          opacity: vinyl ? 0.18 : 0.28,
+          duration: AppDuration.slow,
+          child: ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(sigmaX: 38, sigmaY: 38),
+            child: Transform.scale(
+              scale: 1.16,
+              // 背景只做模糊氛围，不需要原图分辨率；限制解码宽度降低内存峰值。
+              child: CachedNetworkImage(
+                imageUrl: url,
+                fit: BoxFit.cover,
+                memCacheWidth: 256,
+              ),
+            ),
           ),
         ),
       ),
@@ -3058,23 +3107,26 @@ class _CoverColumn extends ConsumerWidget {
   }
 }
 
-class _SquareCover extends StatelessWidget {
+class _SquareCover extends ConsumerWidget {
   const _SquareCover({super.key, required this.track});
 
   final Track? track;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lowPerformanceMode = ref.watch(lowPerformanceModeProvider);
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.36),
-            blurRadius: 44,
-            offset: const Offset(0, 28),
-          ),
-        ],
+        boxShadow: lowPerformanceMode
+            ? const <BoxShadow>[]
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.36),
+                  blurRadius: 44,
+                  offset: const Offset(0, 28),
+                ),
+              ],
       ),
       child: CoverImage(
         url: track?.coverUrl,
@@ -3509,6 +3561,7 @@ class _TopControls extends ConsumerWidget {
     required this.mode,
     required this.compact,
     required this.fullscreen,
+    required this.lowPerformance,
     required this.onClose,
     required this.onToggleTheme,
     required this.onToggleFullscreen,
@@ -3518,6 +3571,7 @@ class _TopControls extends ConsumerWidget {
   final _ImmersiveThemeMode mode;
   final bool compact;
   final bool fullscreen;
+  final bool lowPerformance;
   final VoidCallback onClose;
   final VoidCallback onToggleTheme;
   final VoidCallback onToggleFullscreen;
@@ -3577,6 +3631,7 @@ class _TopControls extends ConsumerWidget {
                           : const SizedBox.expand(),
                     ),
                     _TopControlCluster(
+                      lowPerformance: lowPerformance,
                       children: [
                         _TopIconButton(
                           icon: Icons.skip_previous_rounded,
@@ -3604,12 +3659,13 @@ class _TopControls extends ConsumerWidget {
                             horizontal: AppSpacing.s1,
                           ),
                         ),
-                        _TopIconButton(
-                          icon: mode.icon,
-                          tooltip: '切换沉浸主题',
-                          active: mode != _ImmersiveThemeMode.standard,
-                          onPressed: onToggleTheme,
-                        ),
+                        if (!lowPerformance)
+                          _TopIconButton(
+                            icon: mode.icon,
+                            tooltip: '切换沉浸主题',
+                            active: mode != _ImmersiveThemeMode.standard,
+                            onPressed: onToggleTheme,
+                          ),
                         if (Platform.isWindows)
                           _TopIconButton(
                             icon: fullscreen
@@ -3633,31 +3689,38 @@ class _TopControls extends ConsumerWidget {
 }
 
 class _TopControlCluster extends StatelessWidget {
-  const _TopControlCluster({required this.children});
+  const _TopControlCluster({
+    required this.children,
+    this.lowPerformance = false,
+  });
 
   final List<Widget> children;
+  final bool lowPerformance;
 
   @override
   Widget build(BuildContext context) {
+    final content = DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: lowPerformance ? 0.5 : 0.28),
+        borderRadius: AppRadius.pillAll,
+        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.s2,
+          vertical: AppSpacing.s1,
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: children),
+      ),
+    );
     return ClipRRect(
       borderRadius: AppRadius.pillAll,
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.28),
-            borderRadius: AppRadius.pillAll,
-            border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.s2,
-              vertical: AppSpacing.s1,
+      child: lowPerformance
+          ? content
+          : BackdropFilter(
+              filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+              child: content,
             ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: children),
-          ),
-        ),
-      ),
     );
   }
 }

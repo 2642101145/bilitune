@@ -14,6 +14,7 @@ import '../core/audio/equalizer_filter.dart';
 import '../core/network/bili_cookie_store.dart';
 import '../core/network/bili_dio.dart';
 import '../core/platform/app_installer.dart';
+import '../core/performance/performance_policy.dart';
 import '../core/network/bili_wbi_signer.dart';
 import '../core/platform/system_media_controls.dart';
 import '../core/platform/windows_hotkeys.dart';

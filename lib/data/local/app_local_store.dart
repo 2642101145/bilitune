@@ -17,6 +17,10 @@ class AppLocalStore {
   static const _downloadTasksKey = 'downloads.tasks';
   static const _windowsHotkeysKey = 'settings.windows_hotkeys';
   static const _hiddenFolderIdsKey = 'library.hidden_folder_ids';
+  static const _lyricsCacheKey = 'cache.lyrics.v1';
+  static const _folderTracksCacheKey = 'cache.folder_tracks.v1';
+  static const _lyricsCacheMaxEntries = 48;
+  static const _folderTracksCacheMaxEntries = 6;
 
   final SharedPreferencesAsync _prefs;
 
@@ -178,4 +182,132 @@ class AppLocalStore {
 
   Future<void> saveHiddenFolderIds(List<int> folderIds) =>
       _prefs.setString(_hiddenFolderIdsKey, jsonEncode(folderIds));
+
+  Future<Map<String, dynamic>> _readJsonMap(String key) async {
+    final raw = await _prefs.getString(key);
+    if (raw == null || raw.isEmpty) return <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return <String, dynamic>{};
+  }
+
+  int _savedAtMs(Object? entry) {
+    if (entry is Map) {
+      final value = entry['savedAt'];
+      if (value is num) return value.toInt();
+    }
+    return 0;
+  }
+
+  void _trimCacheMap(
+    Map<String, dynamic> map,
+    int maxEntries,
+  ) {
+    if (map.length <= maxEntries) return;
+    final keys = map.keys.toList(growable: false)
+      ..sort((a, b) => _savedAtMs(map[a]).compareTo(_savedAtMs(map[b])));
+    for (final key in keys.take(map.length - maxEntries)) {
+      map.remove(key);
+    }
+  }
+
+  /// 读取歌词缓存。key 由调用方组合（如 `来源:曲目ID`），过期返回 null。
+  Future<List<LyricLine>?> readLyricsCache(String key) async {
+    try {
+      final map = await _readJsonMap(_lyricsCacheKey);
+      final entry = map[key];
+      if (entry is! Map) return null;
+      final expiresAt = (entry['expiresAt'] as num?)?.toInt();
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (expiresAt == null || now > expiresAt) return null;
+      final rawLines = entry['lines'];
+      if (rawLines is! List) return null;
+      final lines = <LyricLine>[];
+      for (final item in rawLines) {
+        if (item is List && item.length >= 2) {
+          lines.add(
+            LyricLine(
+              time: Duration(milliseconds: (item[0] as num?)?.toInt() ?? 0),
+              text: item[1]?.toString() ?? '',
+            ),
+          );
+        }
+      }
+      return lines;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 写入歌词缓存；空结果只保留 7 天，正常歌词保留 30 天，最多 48 首。
+  Future<void> saveLyricsCache(String key, List<LyricLine> lines) async {
+    try {
+      final map = await _readJsonMap(_lyricsCacheKey);
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final ttl = lines.isEmpty
+          ? const Duration(days: 7)
+          : const Duration(days: 30);
+      map[key] = <String, dynamic>{
+        'expiresAt': now + ttl.inMilliseconds,
+        'savedAt': now,
+        'lines': [
+          for (final line in lines) <Object>[line.time.inMilliseconds, line.text],
+        ],
+      };
+      _trimCacheMap(map, _lyricsCacheMaxEntries);
+      await _prefs.setString(_lyricsCacheKey, jsonEncode(map));
+    } catch (_) {}
+  }
+
+  /// 读取收藏夹歌曲缓存；过期返回 null。最多缓存最近使用的 6 个歌单。
+  Future<List<Track>?> readFolderTracksCache(int mediaId) async {
+    try {
+      final map = await _readJsonMap(_folderTracksCacheKey);
+      final entry = map['$mediaId'];
+      if (entry is! Map) return null;
+      final expiresAt = (entry['expiresAt'] as num?)?.toInt();
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (expiresAt == null || now > expiresAt) return null;
+      final rawTracks = entry['tracks'];
+      if (rawTracks is! List) return null;
+      final tracks = <Track>[];
+      for (final item in rawTracks) {
+        if (item is Map) {
+          final track = Track.fromJson(Map<String, dynamic>.from(item));
+          if (track.id.isNotEmpty) tracks.add(track);
+        }
+      }
+      return tracks;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveFolderTracksCache(
+    int mediaId,
+    List<Track> tracks,
+  ) async {
+    try {
+      final map = await _readJsonMap(_folderTracksCacheKey);
+      final now = DateTime.now().millisecondsSinceEpoch;
+      map['$mediaId'] = <String, dynamic>{
+        'expiresAt': now + const Duration(days: 14).inMilliseconds,
+        'savedAt': now,
+        'tracks': [
+          for (final track in tracks) track.toJson(),
+        ],
+      };
+      _trimCacheMap(map, _folderTracksCacheMaxEntries);
+      await _prefs.setString(_folderTracksCacheKey, jsonEncode(map));
+    } catch (_) {}
+  }
+
+  Future<void> clearMediaCaches() async {
+    try {
+      await _prefs.remove(_lyricsCacheKey);
+      await _prefs.remove(_folderTracksCacheKey);
+    } catch (_) {}
+  }
 }

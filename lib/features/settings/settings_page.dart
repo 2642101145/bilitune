@@ -200,6 +200,20 @@ class SettingsPage extends ConsumerWidget {
           ],
         ),
         _Section(
+          title: '性能',
+          children: [
+            _SwitchTile(
+              icon: Icons.bolt_outlined,
+              title: '低性能模式',
+              subtitle: '跳过启动动画、简化沉浸页、降低播放器缓冲与刷新频率；2GB 内存等低端设备默认开启',
+              value: playbackSettings.lowPerformanceMode,
+              onChanged: (value) => ref
+                  .read(playbackSettingsProvider.notifier)
+                  .setLowPerformanceMode(value),
+            ),
+          ],
+        ),
+        _Section(
           title: '歌单',
           children: [
             _NavTile(

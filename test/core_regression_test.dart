@@ -4,12 +4,14 @@ import 'package:bilitune/core/audio/equalizer_filter.dart';
 import 'package:bilitune/core/platform/single_instance.dart';
 import 'package:bilitune/core/network/bili_cookie_store.dart';
 import 'package:bilitune/core/network/bili_wbi_signer.dart';
+import 'package:bilitune/data/local/app_local_store.dart';
 import 'package:bilitune/data/models/models.dart';
 import 'package:bilitune/data/repositories/bili_music_repository.dart';
 import 'package:bilitune/data/services/bili_api_service.dart';
 import 'package:bilitune/data/services/github_release_service.dart';
 import 'package:bilitune/state/providers.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
@@ -162,6 +164,42 @@ void main() {
             .volumeLevelingEnabled,
         isFalse,
       );
+    });
+
+    test('low performance mode uses device default until explicitly saved', () {
+      expect(
+        PlaybackSettings.fromJson(
+          <String, dynamic>{},
+          lowPerformanceDefault: true,
+        ).lowPerformanceMode,
+        isTrue,
+      );
+      expect(
+        PlaybackSettings.fromJson(
+          <String, dynamic>{},
+          lowPerformanceDefault: false,
+        ).lowPerformanceMode,
+        isFalse,
+      );
+      // 用户手动关闭后，即使设备仍判定为低端也保持关闭。
+      expect(
+        PlaybackSettings.fromJson(
+          <String, dynamic>{'lowPerformanceMode': false},
+          lowPerformanceDefault: true,
+        ).lowPerformanceMode,
+        isFalse,
+      );
+      expect(
+        PlaybackSettings.fromJson(
+          <String, dynamic>{'lowPerformanceMode': true},
+          lowPerformanceDefault: false,
+        ).lowPerformanceMode,
+        isTrue,
+      );
+      final restored = PlaybackSettings.fromJson(
+        const PlaybackSettings(lowPerformanceMode: true).toJson(),
+      );
+      expect(restored.lowPerformanceMode, isTrue);
     });
 
     test('persists and clamps equalizer settings', () {
@@ -395,6 +433,82 @@ void main() {
         remaining: Duration(seconds: 45),
       );
       expect(secondsOnly.remainingLabel, '还剩 45 秒');
+    });
+  });
+
+  group('AppLocalStore media caches', () {
+    setUp(() {
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+    });
+
+    test('keeps device low performance default when stored json has no field', () async {
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      final store = AppLocalStore(SharedPreferencesAsync());
+      await store.savePlaybackSettings(<String, dynamic>{
+        'audioQuality': 'high',
+      });
+      final container = ProviderContainer(
+        overrides: [
+          playbackSettingsBootstrapProvider.overrideWithValue(
+            const PlaybackSettings(lowPerformanceMode: true),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      expect(container.read(playbackSettingsProvider).lowPerformanceMode, isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(container.read(playbackSettingsProvider).lowPerformanceMode, isTrue);
+    });
+
+    test('caches lyrics by key and keeps order/time', () async {
+      final store = AppLocalStore(SharedPreferencesAsync());
+      expect(await store.readLyricsCache('auto:track-1'), isNull);
+
+      final lines = <LyricLine>[
+        const LyricLine(time: Duration.zero, text: '第一行'),
+        const LyricLine(time: Duration(seconds: 3, milliseconds: 250), text: '第二行'),
+      ];
+      await store.saveLyricsCache('auto:track-1', lines);
+
+      final cached = await store.readLyricsCache('auto:track-1');
+      expect(cached?.length, 2);
+      expect(cached?.first.text, '第一行');
+      expect(cached?.last.text, '第二行');
+      expect(cached?.last.time, const Duration(seconds: 3, milliseconds: 250));
+      expect(await store.readLyricsCache('auto:track-2'), isNull);
+    });
+
+    test('caches favorite folder tracks and clears media caches', () async {
+      final store = AppLocalStore(SharedPreferencesAsync());
+      const track = Track(
+        id: 't1',
+        title: 'Song',
+        artist: 'Singer',
+        duration: Duration(minutes: 3),
+        type: ContentType.audio,
+        gradientSeed: 3,
+        coverUrl: 'https://example.com/c.jpg',
+        bvid: 'BV1',
+      );
+      await store.saveFolderTracksCache(42, <Track>[track]);
+
+      final cached = await store.readFolderTracksCache(42);
+      expect(cached?.length, 1);
+      expect(cached?.first.id, 't1');
+      expect(cached?.first.title, 'Song');
+      expect(cached?.first.coverUrl, 'https://example.com/c.jpg');
+      expect(await store.readFolderTracksCache(43), isNull);
+
+      await store.saveLyricsCache(
+        'auto:t1',
+        const <LyricLine>[LyricLine(time: Duration.zero, text: 'x')],
+      );
+      await store.clearMediaCaches();
+      expect(await store.readFolderTracksCache(42), isNull);
+      expect(await store.readLyricsCache('auto:t1'), isNull);
     });
   });
 }

@@ -1,6 +1,8 @@
 package com.wep56.bilitune
 
 import android.Manifest
+import android.app.ActivityManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -39,6 +41,29 @@ class MainActivity : AudioServiceActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.wep56.bilitune/device"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getDeviceProfile" -> result.success(getDeviceProfile())
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun getDeviceProfile(): Map<String, Any> {
+        val memoryInfo = ActivityManager.MemoryInfo()
+        val activityManager =
+            getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        activityManager?.getMemoryInfo(memoryInfo)
+        val totalRamMb = (memoryInfo.totalMem / (1024L * 1024L)).toInt()
+        return mapOf(
+            "totalRamMb" to totalRamMb,
+            "cores" to Runtime.getRuntime().availableProcessors(),
+            "sdkInt" to Build.VERSION.SDK_INT
+        )
     }
 
     private fun requestPostNotifications(): Boolean {

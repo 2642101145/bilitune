@@ -67,6 +67,8 @@ class LibraryState {
 class LibraryNotifier extends Notifier<LibraryState> {
   bool _bootstrapped = false;
   bool? _lastSignedIn;
+  int? _loadingFolderId;
+  Future<void>? _loadingFolderFuture;
 
   @override
   LibraryState build() {
@@ -138,6 +140,14 @@ class LibraryNotifier extends Notifier<LibraryState> {
                   ? null
                   : previousKeyword.trim(),
             );
+            if (previousKeyword.trim().isEmpty) {
+              unawaited(
+                local.saveFolderTracksCache(
+                  previousFolderId,
+                  selectedFolderTracks,
+                ),
+              );
+            }
           }
         }
       }
@@ -171,27 +181,64 @@ class LibraryNotifier extends Notifier<LibraryState> {
     }
   }
 
-  Future<void> selectFolder(int mediaId) async {
+  Future<void> selectFolder(int mediaId) {
     if (mediaId == libraryDownloadsPlaylistId) {
       selectDownloads();
-      return;
+      return Future<void>.value();
     }
+    // 列表页点击与详情页 initState 兜底可能在短时间重复触发同一歌单，
+    // 合并进行中的请求，避免重复翻页拉取。
+    final active = _loadingFolderFuture;
+    if (active != null && _loadingFolderId == mediaId) return active;
+    final future = _selectFolder(mediaId);
+    _loadingFolderId = mediaId;
+    _loadingFolderFuture = future;
+    return future.whenComplete(() {
+      if (identical(_loadingFolderFuture, future)) {
+        _loadingFolderId = null;
+        _loadingFolderFuture = null;
+      }
+    });
+  }
+
+  Future<void> _selectFolder(int mediaId) async {
     state = state.copyWith(
       selectedFolderId: mediaId,
       trackKeyword: '',
       isLoading: true,
+      errorMessage: null,
     );
+    final local = ref.read(appLocalStoreProvider);
+    List<Track>? cached;
+    try {
+      cached = await local.readFolderTracksCache(mediaId);
+    } catch (_) {}
+    // 先用本地缓存秒开，再后台拉最新全量歌曲刷新（stale-while-revalidate）。
+    if (cached != null &&
+        cached.isNotEmpty &&
+        state.selectedFolderId == mediaId) {
+      state = state.copyWith(selectedFolderTracks: cached);
+    }
     try {
       final tracks = await ref
           .read(biliMusicRepositoryProvider)
           .favoriteFolderTracks(mediaId);
-      state = state.copyWith(
-        selectedFolderTracks: tracks,
-        isLoading: false,
-        errorMessage: null,
-      );
+      if (state.selectedFolderId == mediaId) {
+        state = state.copyWith(
+          selectedFolderTracks: tracks,
+          isLoading: false,
+          errorMessage: null,
+        );
+      }
+      unawaited(local.saveFolderTracksCache(mediaId, tracks));
     } catch (error) {
-      state = state.copyWith(isLoading: false, errorMessage: error.toString());
+      if (state.selectedFolderId == mediaId) {
+        state = state.copyWith(
+          selectedFolderTracks: cached ?? state.selectedFolderTracks,
+          isLoading: false,
+          errorMessage: error.toString(),
+        );
+      }
     }
   }
 
@@ -280,6 +327,9 @@ class LibraryNotifier extends Notifier<LibraryState> {
             .read(biliMusicRepositoryProvider)
             .favoriteFolderTracks(mediaId);
         state = state.copyWith(selectedFolderTracks: tracks);
+        unawaited(
+          ref.read(appLocalStoreProvider).saveFolderTracksCache(mediaId, tracks),
+        );
       }
     } catch (error) {
       state = state.copyWith(errorMessage: error.toString());
@@ -298,6 +348,9 @@ class LibraryNotifier extends Notifier<LibraryState> {
             .read(biliMusicRepositoryProvider)
             .favoriteFolderTracks(mediaId);
         state = state.copyWith(selectedFolderTracks: tracks);
+        unawaited(
+          ref.read(appLocalStoreProvider).saveFolderTracksCache(mediaId, tracks),
+        );
       }
     } catch (error) {
       state = state.copyWith(errorMessage: error.toString());
