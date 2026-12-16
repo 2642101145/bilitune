@@ -151,8 +151,7 @@ class _TransportControls extends ConsumerWidget {
       playbackProvider.select(
         (state) => (
           isPlaying: state.isPlaying,
-          shuffle: state.shuffle,
-          repeat: state.repeat,
+          mode: state.playMode,
         ),
       ),
     );
@@ -162,9 +161,10 @@ class _TransportControls extends ConsumerWidget {
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         _TransportIcon(
-          icon: Icons.shuffle_rounded,
-          active: snapshot.shuffle,
-          onTap: notifier.toggleShuffle,
+          icon: _playModeIcon(snapshot.mode),
+          tooltip: snapshot.mode.label,
+          active: snapshot.mode != PlayMode.sequence,
+          onTap: notifier.cyclePlayMode,
         ),
         const SizedBox(width: AppSpacing.s4),
         _TransportIcon(
@@ -180,14 +180,6 @@ class _TransportControls extends ConsumerWidget {
         ),
         const SizedBox(width: AppSpacing.s4),
         _TransportIcon(icon: Icons.skip_next_rounded, onTap: notifier.next),
-        const SizedBox(width: AppSpacing.s4),
-        _TransportIcon(
-          icon: snapshot.repeat == PlayRepeatMode.one
-              ? Icons.repeat_one_rounded
-              : Icons.repeat_rounded,
-          active: snapshot.repeat != PlayRepeatMode.off,
-          onTap: notifier.cycleRepeat,
-        ),
       ],
     );
   }
@@ -322,16 +314,25 @@ class _VolumeControls extends ConsumerWidget {
   }
 }
 
+IconData _playModeIcon(PlayMode mode) => switch (mode) {
+  PlayMode.sequence => Icons.list_rounded,
+  PlayMode.loopAll => Icons.repeat_rounded,
+  PlayMode.loopOne => Icons.repeat_one_rounded,
+  PlayMode.shuffle => Icons.shuffle_rounded,
+};
+
 class _TransportIcon extends StatelessWidget {
   const _TransportIcon({
     required this.icon,
     required this.onTap,
     this.active = false,
+    this.tooltip,
   });
 
   final IconData icon;
   final VoidCallback? onTap;
   final bool active;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -340,6 +341,7 @@ class _TransportIcon extends StatelessWidget {
       onPressed: onTap,
       iconSize: 22,
       visualDensity: VisualDensity.compact,
+      tooltip: tooltip,
       icon: Icon(icon, color: active ? colors.brand : colors.textSecondary),
     );
   }

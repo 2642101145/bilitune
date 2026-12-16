@@ -109,7 +109,7 @@ class _BiliTuneAppState extends ConsumerState<BiliTuneApp>
       case WindowsHotkeyAction.previousTrack:
         ref.read(playbackProvider.notifier).previous();
       case WindowsHotkeyAction.nextTrack:
-        ref.read(playbackProvider.notifier).next();
+        ref.read(playbackProvider.notifier).next(source: 'hotkey');
       case WindowsHotkeyAction.toggleWindow:
         await _toggleWindow();
     }
@@ -150,7 +150,7 @@ class _BiliTuneAppState extends ConsumerState<BiliTuneApp>
           MenuItem(
             key: 'next',
             label: '下一首',
-            onClick: (_) => ref.read(playbackProvider.notifier).next(),
+            onClick: (_) => ref.read(playbackProvider.notifier).next(source: 'tray'),
           ),
           MenuItem.separator(),
           MenuItem(

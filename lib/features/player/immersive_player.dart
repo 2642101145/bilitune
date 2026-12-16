@@ -1128,6 +1128,13 @@ class _MobileDeckImmersiveBody extends ConsumerWidget {
   }
 }
 
+IconData _playModeIcon(PlayMode mode) => switch (mode) {
+  PlayMode.sequence => Icons.list_rounded,
+  PlayMode.loopAll => Icons.repeat_rounded,
+  PlayMode.loopOne => Icons.repeat_one_rounded,
+  PlayMode.shuffle => Icons.shuffle_rounded,
+};
+
 class _MobileImmersiveTransportControls extends ConsumerWidget {
   const _MobileImmersiveTransportControls();
 
@@ -1138,8 +1145,7 @@ class _MobileImmersiveTransportControls extends ConsumerWidget {
       playbackProvider.select(
         (state) => (
           isPlaying: state.isPlaying,
-          shuffle: state.shuffle,
-          repeat: state.repeat,
+          mode: state.playMode,
         ),
       ),
     );
@@ -1149,11 +1155,14 @@ class _MobileImmersiveTransportControls extends ConsumerWidget {
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
         IconButton(
+          tooltip: snapshot.mode.label,
           icon: Icon(
-            Icons.shuffle_rounded,
-            color: snapshot.shuffle ? colors.brand : colors.textSecondary,
+            _playModeIcon(snapshot.mode),
+            color: snapshot.mode != PlayMode.sequence
+                ? colors.brand
+                : colors.textSecondary,
           ),
-          onPressed: notifier.toggleShuffle,
+          onPressed: notifier.cyclePlayMode,
         ),
         IconButton(
           iconSize: 34,
@@ -1177,17 +1186,6 @@ class _MobileImmersiveTransportControls extends ConsumerWidget {
           iconSize: 34,
           icon: Icon(Icons.skip_next_rounded, color: colors.textPrimary),
           onPressed: notifier.next,
-        ),
-        IconButton(
-          icon: Icon(
-            snapshot.repeat == PlayRepeatMode.one
-                ? Icons.repeat_one_rounded
-                : Icons.repeat_rounded,
-            color: snapshot.repeat != PlayRepeatMode.off
-                ? colors.brand
-                : colors.textSecondary,
-          ),
-          onPressed: notifier.cycleRepeat,
         ),
       ],
     );

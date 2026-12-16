@@ -2,6 +2,26 @@ part of '../providers.dart';
 
 enum PlayRepeatMode { off, all, one }
 
+enum PlayMode { sequence, loopAll, loopOne, shuffle }
+
+extension PlayModeX on PlayMode {
+  String get label => switch (this) {
+    PlayMode.sequence => '顺序播放',
+    PlayMode.loopAll => '列表循环',
+    PlayMode.loopOne => '单曲循环',
+    PlayMode.shuffle => '随机播放',
+  };
+}
+
+({bool shuffle, PlayRepeatMode repeat}) playbackFlagsForMode(PlayMode mode) {
+  return switch (mode) {
+    PlayMode.sequence => (shuffle: false, repeat: PlayRepeatMode.off),
+    PlayMode.loopAll => (shuffle: false, repeat: PlayRepeatMode.all),
+    PlayMode.loopOne => (shuffle: false, repeat: PlayRepeatMode.one),
+    PlayMode.shuffle => (shuffle: true, repeat: PlayRepeatMode.all),
+  };
+}
+
 @immutable
 class PlaybackState {
   const PlaybackState({
@@ -37,6 +57,15 @@ class PlaybackState {
   final String? errorMessage;
 
   Duration get duration => mediaDuration ?? track?.duration ?? Duration.zero;
+
+  PlayMode get playMode {
+    if (shuffle) return PlayMode.shuffle;
+    return switch (repeat) {
+      PlayRepeatMode.off => PlayMode.sequence,
+      PlayRepeatMode.all => PlayMode.loopAll,
+      PlayRepeatMode.one => PlayMode.loopOne,
+    };
+  }
 
   double get progress {
     final total = duration.inMilliseconds;
@@ -236,6 +265,22 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   Duration _sleepTotal = Duration.zero;
   final _subscriptions = <StreamSubscription<dynamic>>[];
   final _random = Random();
+
+  /// 洗牌待播袋：一轮内每个曲目 ID 恰好出现一次，播完重洗。
+  /// 必须可增长：推进时用 removeAt(0)/remove(id) 消费。
+  List<String> _shuffleBag = <String>[];
+  /// 生成待播袋时的队列 ID 集合，队列增删后需要重洗。
+  Set<String> _shuffleQueueIds = const <String>{};
+  /// 上一轮末曲，新一轮首曲要避开它。
+  String? _shuffleLastTail;
+
+  /// 播放请求代次。连续切歌时旧请求的异步结果不得覆盖新曲，
+  /// 否则 state.track 已更新而 player 仍停在旧流，表现为播放栏和音频脱节。
+  int _playGeneration = 0;
+
+  /// 串行化 player.open，避免 mpv 并发 open 后停在先完成的旧流上。
+  Future<void> _sourceOpenChain = Future<void>.value();
+
   mk.Player? _player;
   Future<void>? _playerConfiguration;
   DateTime? _lastPlaybackPersistAt;
@@ -281,7 +326,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     });
     SystemMediaControls.instance.bind(
       onTogglePlay: togglePlay,
-      onNext: () async => next(),
+      onNext: () async => next(source: 'media-btn'),
       onPrevious: () async => previous(),
       onSeek: seek,
     );
@@ -426,6 +471,11 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
         if (state.source != null) {
           state = state.copyWith(isPlaying: playing);
         }
+        RuntimeDiagnostics.instance.event(
+          'AUDIO',
+          'playing=$playing track=${state.track?.id ?? '-'} '
+          'src=${state.source?.url.length ?? -1}',
+        );
       }),
       player.stream.volume.listen((volume) {
         state = state.copyWith(volume: (volume / 100).clamp(0.0, 1.0));
@@ -444,11 +494,15 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       }),
       player.stream.completed.listen((completed) {
         if (!completed) return;
+        RuntimeDiagnostics.instance.event(
+          'AUDIO',
+          'completed track=${state.track?.id ?? '-'}',
+        );
         if (state.repeat == PlayRepeatMode.one) {
           unawaited(player.seek(Duration.zero));
           unawaited(player.play());
         } else {
-          next();
+          next(source: 'completed');
         }
       }),
     ]);
@@ -546,8 +600,35 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     }
   }
 
+  /// 串行打开音源：切歌过快时，旧代次的 open 直接跳过，
+  /// 只有最新一次切歌能真正改变 mpv 正在播放的流。
   Future<BiliPlaybackSource> _openPlaybackSource(
     BiliPlaybackSource source,
+    int generation,
+  ) async {
+    final previous = _sourceOpenChain;
+    BiliPlaybackSource? result;
+    Object? openError;
+    final current = previous.then((_) async {
+      if (generation != _playGeneration) {
+        result = source;
+        return;
+      }
+      try {
+        result = await _doOpenPlaybackSource(source, generation);
+      } catch (error) {
+        openError = error;
+      }
+    });
+    _sourceOpenChain = current;
+    await current;
+    if (openError != null) throw openError!;
+    return result!;
+  }
+
+  Future<BiliPlaybackSource> _doOpenPlaybackSource(
+    BiliPlaybackSource source,
+    int generation,
   ) async {
     final player = _ensurePlayer();
     await _playerConfiguration;
@@ -558,6 +639,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     ].where((url) => url.isNotEmpty).toSet();
     Object? lastError;
     for (final url in urls) {
+      if (generation != _playGeneration) return source;
       try {
         await player.open(
           mk.Media(
@@ -565,6 +647,11 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
             httpHeaders: url.startsWith('file:') ? null : _biliPlaybackHeaders,
           ),
           play: true,
+        );
+        if (generation != _playGeneration) return source;
+        RuntimeDiagnostics.instance.event(
+          'AUDIO',
+          'gen=$generation opened-url-len=${url.length}',
         );
         await _applyPlaybackSettings(ref.read(playbackSettingsProvider));
         return _sourceWithUrl(source, url);
@@ -598,6 +685,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     List<Track>? queue,
     Set<String>? failedTrackIds,
   }) async {
+    final generation = ++_playGeneration;
     final nextQueue = queue ?? state.queue;
     final failedIds = failedTrackIds ?? <String>{};
     state = state.copyWith(
@@ -613,10 +701,21 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       liked: false,
       errorMessage: null,
     );
+    RuntimeDiagnostics.instance.event(
+      'PLAY',
+      'gen=$generation id=${track.id} q=${state.queue.length} '
+      'shuffle=${state.shuffle} failed=${failedIds.length}',
+    );
+    // 手动点播/恢复的曲目要从洗牌待播袋移除，避免一轮内出现两次。
+    // 这是附带清理，绝不能中断播放主流程：异常一律吞掉。
+    try {
+      if (_shuffleBag.isNotEmpty) _shuffleBag.remove(track.id);
+    } catch (_) {}
     unawaited(ref.read(libraryProvider.notifier).recordPlayback(track));
 
     if (!_hasResolvableSource(track)) {
       await _player?.stop();
+      if (generation != _playGeneration) return;
       failedIds.add(track.id);
       _fallbackToNextTrack(failedIds, '当前内容没有可播放源');
       return;
@@ -627,6 +726,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       if (attempt > 0) {
         await Future<void>.delayed(_sourceRetryDelays[attempt - 1]);
         // 退避期间用户可能已切歌或暂停，放弃本次重试，避免后台偷偷换曲。
+        if (generation != _playGeneration) return;
         if (state.track?.id != track.id || !state.isPlaying) return;
       }
       try {
@@ -652,15 +752,29 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
               quality: ref.read(playbackSettingsProvider).audioQuality,
               localFilePath: localFilePath,
             );
-        final openedSource = await _openPlaybackSource(source);
+        // 解析期间又切了歌：旧请求的 URL 绝不能再去 open，
+        // 否则 mpv 会被拉回旧流，而播放栏停在新曲。
+        if (generation != _playGeneration) return;
+        RuntimeDiagnostics.instance.event(
+          'PLAY',
+          'gen=$generation resolved=${source.url.length} '
+          'backups=${source.backupUrls.length}',
+        );
+        final openedSource = await _openPlaybackSource(source, generation);
+        if (generation != _playGeneration) return;
         state = state.copyWith(
           source: openedSource,
           isBuffering: false,
           errorMessage: null,
         );
+        RuntimeDiagnostics.instance.event(
+          'PLAY',
+          'gen=$generation opened=${openedSource.url.length}',
+        );
         await _applyAudioFilters(ref.read(playbackSettingsProvider));
         return;
       } catch (error) {
+        if (generation != _playGeneration) return;
         lastError = error;
         debugPrint(
           'BiliTune resolve source failed (attempt ${attempt + 1}/'
@@ -669,6 +783,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       }
     }
 
+    if (generation != _playGeneration) return;
     failedIds.add(track.id);
     _fallbackToNextTrack(
       failedIds,
@@ -679,7 +794,12 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   /// 音源重试耗尽后切下一首；整轮队列都失败才置暂停，避免无限切歌。
   void _fallbackToNextTrack(Set<String> failedIds, String reason) {
     debugPrint('BiliTune source failed, fallback to next track: $reason');
-    next(failedTrackIds: failedIds);
+    RuntimeDiagnostics.instance.event(
+      'NEXT',
+      'fallback triggered reason=${reason.substring(0, reason.length.clamp(0, 80))} '
+      'failed=${failedIds.length}',
+    );
+    next(failedTrackIds: failedIds, source: 'fallback');
   }
 
   /// 无论当前是否在播放都暂停（睡眠定时到点用，避免 togglePlay 误恢复）。
@@ -766,17 +886,48 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     unawaited(seek(next));
   }
 
-  void next({Set<String>? failedTrackIds}) {
+  void next({
+    Set<String>? failedTrackIds,
+    String source = 'unknown',
+  }) {
     final queue = state.queue;
     if (queue.isEmpty) return;
     final currentIndex = queue.indexWhere((item) => item.id == state.track?.id);
+    final failedCount = failedTrackIds?.length ?? 0;
+    RuntimeDiagnostics.instance.event(
+      'NEXT',
+      'src=$source shuffle=${state.shuffle} repeat=${state.repeat.name} '
+      'q=${queue.length} cur=$currentIndex/${state.track?.id ?? '-'} '
+      'failed=$failedCount',
+    );
     if (currentIndex < 0) {
+      RuntimeDiagnostics.instance.event('NEXT', 'src=$source curMissing -> queue.first');
       _playCandidate(queue.first, queue, failedTrackIds);
       return;
     }
-    final nextIndex = state.shuffle
-        ? _randomQueueIndex(queue.length, currentIndex)
-        : (currentIndex + 1) % queue.length;
+    var nextIndex = (currentIndex + 1) % queue.length;
+    try {
+      if (state.shuffle) {
+        nextIndex = _shuffleQueueIndex(queue, state.track?.id, failedTrackIds);
+      }
+      if (nextIndex < 0 || nextIndex >= queue.length) {
+        throw RangeError.index(nextIndex, queue, 'nextIndex');
+      }
+    } catch (error) {
+      final message = error.toString();
+      RuntimeDiagnostics.instance.event(
+        'SHUF',
+        'index-error=${message.substring(0, message.length.clamp(0, 200))} '
+        'fallback=sequential cur=$currentIndex bag=${_shuffleBag.length}',
+      );
+      nextIndex = (currentIndex + 1) % queue.length;
+    }
+    RuntimeDiagnostics.instance.event(
+      'NEXT',
+      'src=$source pick=$nextIndex/${queue[nextIndex].id} '
+      'title=${queue[nextIndex].title.substring(0, queue[nextIndex].title.length.clamp(0, 24))} '
+      'bagLeft=${_shuffleBag.length}',
+    );
     if (state.repeat == PlayRepeatMode.off &&
         currentIndex == queue.length - 1) {
       state = state.copyWith(
@@ -798,10 +949,20 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     final failed = failedTrackIds;
     if (failed != null && failed.contains(candidate.id)) {
       final start = queue.indexWhere((item) => item.id == candidate.id);
+      RuntimeDiagnostics.instance.event(
+        'NEXT',
+        'fallback hit failed candidate=${candidate.id} start=$start '
+        'failed=${failed.length}',
+      );
       if (start >= 0) {
         for (var i = 1; i < queue.length; i++) {
           final alternative = queue[(start + i) % queue.length];
           if (!failed.contains(alternative.id)) {
+            RuntimeDiagnostics.instance.event(
+              'NEXT',
+              'fallback scan skipped=${i - 1} -> $i/${alternative.id} '
+              'failed=${failed.length}',
+            );
             unawaited(
               playTrack(alternative, queue: queue, failedTrackIds: failed),
             );
@@ -854,22 +1015,80 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     state = state.copyWith(shuffle: shuffle, repeat: repeat, liked: liked);
   }
 
-  int _randomQueueIndex(int length, int currentIndex) {
-    if (length <= 1) return 0;
-    var nextIndex = _random.nextInt(length);
-    if (nextIndex == currentIndex) {
-      nextIndex = (nextIndex + 1) % length;
+  /// 洗牌队列推进：一轮内每曲恰好一次，播完重洗。
+  ///
+  /// [failed] 里的曲从待播袋跳过；整轮都失败时才退回顺序索引，避免死循环。
+  int _shuffleQueueIndex(
+    List<Track> queue,
+    String? currentId,
+    Set<String>? failed,
+  ) {
+    if (queue.length <= 1) return 0;
+    final ids = queue.map((track) => track.id).toList(growable: false);
+    final idSet = ids.toSet();
+
+    // 队列增删/切歌单后签名变化，重建洗牌袋。
+    if (_shuffleBag.isEmpty || !sameStringSet(_shuffleQueueIds, idSet)) {
+      _shuffleBag = buildShuffleQueue(
+        ids,
+        _random,
+        avoidFirst: _shuffleLastTail,
+      );
+      _shuffleQueueIds = idSet;
+      RuntimeDiagnostics.instance.event(
+        'SHUF',
+        'rebuild round size=${_shuffleBag.length} avoid=$_shuffleLastTail '
+        'excluded=${failed?.length ?? 0}',
+      );
     }
-    return nextIndex;
+
+    // 弹出第一首可播的：跳过当前曲和失败链。
+    while (_shuffleBag.isNotEmpty) {
+      final id = _shuffleBag.removeAt(0);
+      if (id == currentId) continue;
+      if (failed != null && failed.contains(id)) continue;
+      final index = queue.indexWhere((track) => track.id == id);
+      if (index < 0) continue;
+      if (_shuffleBag.isEmpty) _shuffleLastTail = id;
+      return index;
+    }
+
+    // 袋空：整轮都失败，重洗一轮并排除失败曲再试。
+    _shuffleBag = buildShuffleQueue(
+      ids,
+      _random,
+      avoidFirst: _shuffleLastTail,
+      exclude: failed,
+    );
+    _shuffleQueueIds = idSet;
+    RuntimeDiagnostics.instance.event(
+      'SHUF',
+      'retry rebuild after all failed size=${_shuffleBag.length} '
+      'excluded=${failed?.length ?? 0}',
+    );
+    while (_shuffleBag.isNotEmpty) {
+      final id = _shuffleBag.removeAt(0);
+      if (id == currentId) continue;
+      final index = queue.indexWhere((track) => track.id == id);
+      if (index >= 0) {
+        if (_shuffleBag.isEmpty) _shuffleLastTail = id;
+        return index;
+      }
+    }
+
+    // 兜底：队列里只有当前曲或全部失败，退回顺序下一首。
+    final currentIndex = queue.indexWhere((track) => track.id == currentId);
+    return currentIndex < 0 ? 0 : (currentIndex + 1) % queue.length;
   }
 
-  void toggleShuffle() => state = state.copyWith(shuffle: !state.shuffle);
+  void setPlayMode(PlayMode mode) {
+    final flags = playbackFlagsForMode(mode);
+    state = state.copyWith(shuffle: flags.shuffle, repeat: flags.repeat);
+  }
 
-  void cycleRepeat() {
-    final order = PlayRepeatMode.values;
-    state = state.copyWith(
-      repeat: order[(state.repeat.index + 1) % order.length],
-    );
+  void cyclePlayMode() {
+    final order = PlayMode.values;
+    setPlayMode(order[(state.playMode.index + 1) % order.length]);
   }
 
   void setVolume(double value) {

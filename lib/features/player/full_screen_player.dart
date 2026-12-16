@@ -401,6 +401,13 @@ class _FullScreenProgressControls extends ConsumerWidget {
   }
 }
 
+IconData _playModeIcon(PlayMode mode) => switch (mode) {
+  PlayMode.sequence => Icons.list_rounded,
+  PlayMode.loopAll => Icons.repeat_rounded,
+  PlayMode.loopOne => Icons.repeat_one_rounded,
+  PlayMode.shuffle => Icons.shuffle_rounded,
+};
+
 class _FullScreenTransportControls extends ConsumerWidget {
   const _FullScreenTransportControls();
 
@@ -410,8 +417,7 @@ class _FullScreenTransportControls extends ConsumerWidget {
       playbackProvider.select(
         (state) => (
           isPlaying: state.isPlaying,
-          shuffle: state.shuffle,
-          repeat: state.repeat,
+          mode: state.playMode,
         ),
       ),
     );
@@ -421,9 +427,10 @@ class _FullScreenTransportControls extends ConsumerWidget {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         _TransportIcon(
-          icon: Icons.shuffle_rounded,
-          active: snapshot.shuffle,
-          onPressed: notifier.toggleShuffle,
+          icon: _playModeIcon(snapshot.mode),
+          tooltip: snapshot.mode.label,
+          active: snapshot.mode != PlayMode.sequence,
+          onPressed: notifier.cyclePlayMode,
         ),
         _TransportIcon(
           icon: Icons.skip_previous_rounded,
@@ -439,13 +446,6 @@ class _FullScreenTransportControls extends ConsumerWidget {
           icon: Icons.skip_next_rounded,
           size: 40,
           onPressed: notifier.next,
-        ),
-        _TransportIcon(
-          icon: snapshot.repeat == PlayRepeatMode.one
-              ? Icons.repeat_one_rounded
-              : Icons.repeat_rounded,
-          active: snapshot.repeat != PlayRepeatMode.off,
-          onPressed: notifier.cycleRepeat,
         ),
       ],
     );
@@ -547,18 +547,21 @@ class _TransportIcon extends StatelessWidget {
     required this.onPressed,
     this.active = false,
     this.size = 26,
+    this.tooltip,
   });
 
   final IconData icon;
   final VoidCallback onPressed;
   final bool active;
   final double size;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     return IconButton(
       iconSize: size,
+      tooltip: tooltip,
       icon: Icon(icon, color: active ? colors.brand : colors.textSecondary),
       onPressed: onPressed,
     );

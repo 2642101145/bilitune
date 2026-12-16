@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/audio/equalizer_filter.dart';
+import '../core/diagnostics/runtime_diagnostics.dart';
 import '../core/network/bili_cookie_store.dart';
 import '../core/network/bili_dio.dart';
 import '../core/platform/app_installer.dart';
@@ -21,6 +22,7 @@ import '../core/platform/system_media_controls.dart';
 import '../core/platform/windows_hotkeys.dart';
 import '../core/platform/windows_startup.dart';
 import '../core/utils/format.dart';
+import '../core/utils/shuffle_queue.dart';
 import '../data/local/app_local_store.dart';
 import '../data/models/models.dart';
 import '../data/repositories/bili_auth_repository.dart';

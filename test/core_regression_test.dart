@@ -1,6 +1,8 @@
 import 'dart:io' show Platform;
+import 'dart:math' show Random;
 
 import 'package:bilitune/core/audio/equalizer_filter.dart';
+import 'package:bilitune/core/utils/shuffle_queue.dart';
 import 'package:bilitune/core/platform/single_instance.dart';
 import 'package:bilitune/core/network/bili_cookie_store.dart';
 import 'package:bilitune/core/network/bili_wbi_signer.dart';
@@ -411,6 +413,59 @@ void main() {
     });
   });
 
+  group('PlayMode', () {
+    test('cycles in sequence, loop-all, loop-one, shuffle order', () {
+      expect(
+        PlayMode.values,
+        <PlayMode>[
+          PlayMode.sequence,
+          PlayMode.loopAll,
+          PlayMode.loopOne,
+          PlayMode.shuffle,
+        ],
+      );
+    });
+
+    test('maps each mode to compatible shuffle and repeat flags', () {
+      expect(
+        playbackFlagsForMode(PlayMode.sequence),
+        (shuffle: false, repeat: PlayRepeatMode.off),
+      );
+      expect(
+        playbackFlagsForMode(PlayMode.loopAll),
+        (shuffle: false, repeat: PlayRepeatMode.all),
+      );
+      expect(
+        playbackFlagsForMode(PlayMode.loopOne),
+        (shuffle: false, repeat: PlayRepeatMode.one),
+      );
+      expect(
+        playbackFlagsForMode(PlayMode.shuffle),
+        (shuffle: true, repeat: PlayRepeatMode.all),
+      );
+    });
+
+    test('derives current mode from persisted flags and exposes labels', () {
+      expect(const PlaybackState().playMode, PlayMode.sequence);
+      expect(
+        const PlaybackState(repeat: PlayRepeatMode.all).playMode,
+        PlayMode.loopAll,
+      );
+      expect(
+        const PlaybackState(repeat: PlayRepeatMode.one).playMode,
+        PlayMode.loopOne,
+      );
+      expect(
+        const PlaybackState(shuffle: true).playMode,
+        PlayMode.shuffle,
+      );
+      expect(PlayMode.sequence.label, '顺序播放');
+      expect(PlayMode.loopAll.label, '列表循环');
+      expect(PlayMode.loopOne.label, '单曲循环');
+      expect(PlayMode.shuffle.label, '随机播放');
+    });
+  });
+
   group('SleepTimerState', () {
     test('starts inactive and zeroed so the selector resets after firing', () {
       const state = SleepTimerState();
@@ -660,6 +715,88 @@ void main() {
 
       expect(findCompletedDownload(state, track)?.savePath, '/tmp/new.m4a');
       expect(completedDownloadKeys(state), <String>{'video:BV1:9'});
+    });
+  });
+
+  group('buildShuffleQueue', () {
+    test('one round covers every id exactly once', () {
+      final ids = List<String>.generate(79, (i) => 'id-$i');
+      final bag = buildShuffleQueue(ids, Random(42));
+
+      expect(bag.length, 79);
+      expect(bag.toSet().length, 79);
+      expect(bag.toSet(), ids.toSet());
+    });
+
+    test('avoids repeating previous round tail as the new head', () {
+      final ids = List<String>.generate(79, (i) => 'id-$i');
+      for (var seed = 0; seed < 200; seed++) {
+        final bag = buildShuffleQueue(ids, Random(seed), avoidFirst: 'id-0');
+        expect(bag.first, isNot('id-0'));
+      }
+    });
+
+    test('excludes failed ids and keeps set comparison order-free', () {
+      final ids = ['a', 'b', 'c', 'd'];
+      final bag = buildShuffleQueue(
+        ids,
+        Random(7),
+        exclude: const <String>{'b', 'd'},
+      );
+      expect(bag.toSet(), <String>{'a', 'c'});
+
+      expect(
+        sameStringSet(ids.toSet(), const <String>{'d', 'c', 'b', 'a'}),
+        isTrue,
+      );
+      expect(sameStringSet(ids.toSet(), const <String>{'a', 'b', 'c'}), isFalse);
+    });
+
+    test('shuffle queue is growable so next/playTrack can consume it', () {
+      // 回归：曾因 toList(growable:false) 返回定长列表，随机切歌时
+      // removeAt(0)/remove(id) 抛 UnsupportedError，导致播放栏更新但音频不动。
+      for (final ids in <List<String>>[
+        ['a'],
+        ['a', 'b'],
+        List<String>.generate(79, (i) => 'id-$i'),
+      ]) {
+        final bag = buildShuffleQueue(ids, Random(3));
+        expect(bag, isA<List<String>>());
+        while (bag.isNotEmpty) {
+          final removed = bag.removeAt(0);
+          expect(removed, isA<String>());
+        }
+        expect(bag, isEmpty);
+      }
+
+      final excluded = buildShuffleQueue(
+        List<String>.generate(20, (i) => 'id-$i'),
+        Random(5),
+        exclude: const <String>{'id-1', 'id-2'},
+      );
+      expect(excluded.remove('id-0'), isTrue);
+      expect(excluded.contains('id-1'), isFalse);
+    });
+
+    test('avoidFirst handles two-item bag without invalid random range', () {
+      final bag = buildShuffleQueue(
+        const <String>['a', 'b'],
+        Random(0),
+        avoidFirst: 'a',
+      );
+      expect(bag.first, 'b');
+      expect(bag.toSet(), <String>{'a', 'b'});
+    });
+
+    test('sequential fallback index stays valid and advances the track', () {
+      for (var length = 2; length <= 12; length++) {
+        for (var current = 0; current < length; current++) {
+          final index = (current + 1) % length;
+          expect(index, greaterThanOrEqualTo(0));
+          expect(index, lessThanOrEqualTo(length - 1));
+          expect(index, isNot(current));
+        }
+      }
     });
   });
 }

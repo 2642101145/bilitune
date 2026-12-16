@@ -553,25 +553,28 @@ class _PlaylistTileState extends State<_PlaylistTile> {
                   ),
                 ),
               ],
-              if (!widget.collapsed &&
-                  widget.onHide != null &&
-                  (_hover || widget.selected)) ...[
+              // 隐藏按钮常显：与移动端保持一致。侧边栏父级是 GestureDetector，
+              // 必须吞掉点击，避免点隐藏时冒泡触发 selectFolder + goBranch。
+              if (!widget.collapsed && widget.onHide != null) ...[
                 const SizedBox(width: AppSpacing.s1),
-                Tooltip(
-                  message: '在 BiliTune 中隐藏',
-                  child: IconButton(
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 24,
-                      minHeight: 24,
-                    ),
-                    iconSize: 18,
-                    onPressed: widget.onHide,
-                    icon: Icon(
-                      Icons.visibility_off_outlined,
-                      size: 18,
-                      color: colors.textTertiary,
+                GestureDetector(
+                  onTap: () {},
+                  child: Tooltip(
+                    message: '在 BiliTune 中隐藏',
+                    child: IconButton(
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 24,
+                        minHeight: 24,
+                      ),
+                      iconSize: 18,
+                      onPressed: widget.onHide,
+                      icon: Icon(
+                        Icons.visibility_off_outlined,
+                        size: 18,
+                        color: colors.textTertiary,
+                      ),
                     ),
                   ),
                 ),

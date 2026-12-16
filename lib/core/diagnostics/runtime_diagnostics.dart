@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -33,6 +34,8 @@ class RuntimeDiagnostics {
   Future<Isolate>? _watchdog;
   ReceivePort? _watchdogPort;
   bool _started = false;
+  bool _errorHooksInstalled = false;
+  Future<void> _writeChain = Future<void>.value();
 
   int _frameCount = 0;
   int _lastHeartbeatFrameCount = 0;
@@ -51,6 +54,7 @@ class RuntimeDiagnostics {
         '${dir.path}${Platform.pathSeparator}bilitune_watchdog.log',
       );
       _rotateIfNeeded();
+      _installErrorHooks();
       _write('BOOT pid=${pid.toString()}');
       _startWatchdog();
       SchedulerBinding.instance.addPersistentFrameCallback(_onFrame);
@@ -87,7 +91,43 @@ class RuntimeDiagnostics {
     final file = _mainLog;
     if (file == null) return;
     final timestamp = DateTime.now().toIso8601String();
-    unawaited(_appendSafely(file, '$timestamp $line\n'));
+    // 曲名可能含换行，必须先压成单行，否则日志会被拆成无时间戳残片。
+    final safeLine = line.replaceAll(RegExp(r'[\r\n]+'), ' ');
+    // 串行追加，避免并发 writeAsString 造成日志行互相覆盖或乱序。
+    _writeChain = _writeChain.then(
+      (_) => _appendSafely(file, '$timestamp ${_short(safeLine)}\n'),
+    );
+  }
+
+  static String _short(Object? value) {
+    final text = value.toString();
+    if (text.length <= 300) return text;
+    return text.substring(0, 300);
+  }
+
+  void _installErrorHooks() {
+    if (_errorHooksInstalled) return;
+    _errorHooksInstalled = true;
+
+    final previousFlutter = FlutterError.onError;
+    FlutterError.onError = (FlutterErrorDetails details) {
+      _write(
+        'ERROR flutter exception=${_short(details.exception)} '
+        'library=${_short(details.library ?? '-')}',
+      );
+      final handler = previousFlutter;
+      if (handler != null) {
+        handler(details);
+      } else {
+        FlutterError.presentError(details);
+      }
+    };
+
+    final previousPlatform = PlatformDispatcher.instance.onError;
+    PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+      _write('ERROR async type=${error.runtimeType} message=${_short(error)}');
+      return previousPlatform?.call(error, stack) ?? false;
+    };
   }
 
   static Future<void> _appendSafely(File file, String content) async {
