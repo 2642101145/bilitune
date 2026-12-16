@@ -630,11 +630,27 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
         if (state.track?.id != track.id || !state.isPlaying) return;
       }
       try {
-        final source = await ref
-            .read(biliMusicRepositoryProvider)
+        final downloaded = findCompletedDownload(
+          ref.read(downloadQueueProvider),
+          track,
+        );
+        final localPath = downloaded?.savePath;
+        String? localFilePath;
+        if (localPath != null && localPath.isNotEmpty) {
+          if (File(localPath).existsSync()) {
+            localFilePath = localPath;
+          } else {
+            debugPrint(
+              'BiliTune downloaded file missing, falling back to network: '
+              '$localPath',
+            );
+          }
+        }
+        final source = await ref.read(biliMusicRepositoryProvider)
             .resolvePlaybackSource(
               track,
               quality: ref.read(playbackSettingsProvider).audioQuality,
+              localFilePath: localFilePath,
             );
         final openedSource = await _openPlaybackSource(source);
         state = state.copyWith(

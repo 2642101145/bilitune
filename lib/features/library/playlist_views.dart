@@ -6,6 +6,7 @@ import '../../core/theme/app_typography.dart';
 import '../../data/models/models.dart';
 import '../../shared/widgets/cover_image.dart';
 import '../../shared/widgets/track_row.dart';
+import '../../state/providers.dart';
 
 /// 歌单列表项与详情视图的共享模型/组件。
 /// 列表页（LibraryPage / desktop sidebar）与移动端独立详情页共用，
@@ -136,6 +137,7 @@ class PlaylistDetailView extends StatelessWidget {
     required this.searchController,
     required this.currentTrackId,
     required this.isCurrentTrackPlaying,
+    required this.downloadedKeys,
     required this.onSearchChanged,
     required this.onPlayTrack,
     required this.onPlayAll,
@@ -149,6 +151,7 @@ class PlaylistDetailView extends StatelessWidget {
   final TextEditingController searchController;
   final String? currentTrackId;
   final bool isCurrentTrackPlaying;
+  final Set<String> downloadedKeys;
   final ValueChanged<String> onSearchChanged;
   final void Function(Track track) onPlayTrack;
   final VoidCallback? onPlayAll;
@@ -286,12 +289,15 @@ class PlaylistDetailView extends StatelessWidget {
             itemCount: tracks.length,
             itemBuilder: (context, i) {
               final track = tracks[i];
+              final downloadKey = downloadTrackKey(track);
               return TrackRow(
                 index: i,
                 track: track,
                 isCurrent: currentTrackId == track.id,
                 isPlaying: isCurrentTrackPlaying && currentTrackId == track.id,
                 liked: playlist.kind == PlaylistKind.folder,
+                downloaded: downloadKey != null &&
+                    downloadedKeys.contains(downloadKey),
                 onLike: onRemoveTrack == null
                     ? null
                     : () => onRemoveTrack!(track),

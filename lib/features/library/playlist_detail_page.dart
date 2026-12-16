@@ -112,7 +112,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
         : AppSpacing.s4;
 
     final library = ref.watch(libraryProvider);
-    ref.watch(downloadQueueProvider.select(_downloadedTracksKey));
+    final downloadedKeys = ref.watch(downloadedTrackKeysProvider);
     final downloadedTracks = ref.read(downloadQueueProvider).downloadedTracks;
     final playback = ref.watch(
       playbackProvider.select(
@@ -196,6 +196,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
               searchController: _searchController,
               currentTrackId: playback.trackId,
               isCurrentTrackPlaying: playback.isPlaying,
+              downloadedKeys: downloadedKeys,
               onSearchChanged: _scheduleSearch,
               onPlayTrack: (track) =>
                   playbackNotifier.playTrack(track, queue: selectedTracks),
@@ -220,23 +221,3 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
   }
 }
 
-String _downloadedTracksKey(DownloadQueueState state) {
-  return state.completedTasks
-      .map(
-        (task) => [
-          task.id,
-          task.title,
-          task.artist,
-          task.type.name,
-          task.gradientSeed,
-          task.coverUrl ?? '',
-          task.bvid ?? '',
-          task.aid ?? '',
-          task.cid ?? '',
-          task.audioId ?? '',
-          task.savePath ?? '',
-          task.downloadedBytes,
-        ].join('\u001e'),
-      )
-      .join('\u001f');
-}

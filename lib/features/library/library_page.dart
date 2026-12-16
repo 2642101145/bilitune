@@ -14,27 +14,6 @@ import '../../shared/widgets/favorite_folder_dialogs.dart';
 import '../../state/providers.dart';
 import 'playlist_views.dart';
 
-String _downloadedTracksKey(DownloadQueueState state) {
-  return state.completedTasks
-      .map(
-        (task) => [
-          task.id,
-          task.title,
-          task.artist,
-          task.type.name,
-          task.gradientSeed,
-          task.coverUrl ?? '',
-          task.bvid ?? '',
-          task.aid ?? '',
-          task.cid ?? '',
-          task.audioId ?? '',
-          task.savePath ?? '',
-          task.downloadedBytes,
-        ].join('\u001e'),
-      )
-      .join('\u001f');
-}
-
 class LibraryPage extends ConsumerStatefulWidget {
   const LibraryPage({super.key});
 
@@ -62,7 +41,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
     final auth = ref.watch(authProvider);
     final library = ref.watch(libraryProvider);
-    ref.watch(downloadQueueProvider.select(_downloadedTracksKey));
+    final downloadedKeys = ref.watch(downloadedTrackKeysProvider);
     final downloadedTracks = ref.read(downloadQueueProvider).downloadedTracks;
     final playback = ref.watch(
       playbackProvider.select(
@@ -97,6 +76,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       searchController: _trackSearchController,
       currentTrackId: playback.trackId,
       isCurrentTrackPlaying: playback.isPlaying,
+      downloadedKeys: downloadedKeys,
       onSearchChanged: _scheduleTrackSearch,
       onPlayTrack: (track) =>
           playbackNotifier.playTrack(track, queue: selectedTracks),

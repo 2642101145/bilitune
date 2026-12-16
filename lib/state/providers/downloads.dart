@@ -244,9 +244,11 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
     _cancelTokens[id] = token;
 
     try {
-      final source = await ref
-          .read(biliMusicRepositoryProvider)
-          .resolvePlaybackSource(_trackFromTask(task));
+      final source = await ref.read(biliMusicRepositoryProvider)
+          .resolvePlaybackSource(
+            _trackFromTask(task),
+            quality: ref.read(playbackSettingsProvider).audioQuality,
+          );
       final directory = await _downloadDirectory();
       final savePath =
           task.savePath ?? _joinPath(directory.path, _fileName(task, source));
@@ -408,6 +410,61 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
     await ref.read(appLocalStoreProvider).saveDownloadTasks(tasks);
   }
 }
+
+/// 下载任务与歌单歌曲的稳定匹配键。
+/// 音频区用 audioId；视频优先 bvid+cid，其次 bvid，最后 aid。
+String? downloadTrackKey(Track track) {
+  if (track.type == ContentType.audio && track.audioId != null) {
+    return 'audio:${track.audioId}';
+  }
+  final bvid = track.bvid?.trim();
+  if (bvid != null && bvid.isNotEmpty) {
+    final cid = track.cid;
+    return cid == null ? 'video:$bvid' : 'video:$bvid:$cid';
+  }
+  if (track.aid != null) return 'av:${track.aid}';
+  return null;
+}
+
+String? downloadTaskKey(DownloadTask task) {
+  if (task.type == ContentType.audio && task.audioId != null) {
+    return 'audio:${task.audioId}';
+  }
+  final bvid = task.bvid?.trim();
+  if (bvid != null && bvid.isNotEmpty) {
+    final cid = task.cid;
+    return cid == null ? 'video:$bvid' : 'video:$bvid:$cid';
+  }
+  if (task.aid != null) return 'av:${task.aid}';
+  return null;
+}
+
+Set<String> completedDownloadKeys(DownloadQueueState state) {
+  final keys = <String>{};
+  for (final task in state.completedTasks) {
+    final key = downloadTaskKey(task);
+    if (key != null) keys.add(key);
+  }
+  return keys;
+}
+
+DownloadTask? findCompletedDownload(
+  DownloadQueueState state,
+  Track track,
+) {
+  final key = downloadTrackKey(track);
+  if (key == null) return null;
+  DownloadTask? best;
+  for (final task in state.completedTasks) {
+    if (downloadTaskKey(task) != key) continue;
+    if (best == null || task.createdAt.isAfter(best.createdAt)) best = task;
+  }
+  return best;
+}
+
+final downloadedTrackKeysProvider = Provider<Set<String>>((ref) {
+  return completedDownloadKeys(ref.watch(downloadQueueProvider));
+});
 
 final downloadQueueProvider =
     NotifierProvider<DownloadQueueNotifier, DownloadQueueState>(

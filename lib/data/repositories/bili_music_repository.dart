@@ -512,7 +512,15 @@ class BiliMusicRepository {
   Future<BiliPlaybackSource> resolvePlaybackSource(
     Track track, {
     AudioQualityPreference quality = AudioQualityPreference.auto,
+    String? localFilePath,
   }) async {
+    if (localFilePath != null && localFilePath.isNotEmpty) {
+      return BiliPlaybackSource(
+        url: Uri.file(localFilePath).toString(),
+        label: '本地已下载',
+      );
+    }
+
     if (track.sourceUrl != null &&
         !(track.sourceExpiresAt != null &&
             DateTime.now().isAfter(track.sourceExpiresAt!))) {

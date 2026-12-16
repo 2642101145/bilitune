@@ -18,6 +18,7 @@ class TrackRow extends StatefulWidget {
     this.isCurrent = false,
     this.isPlaying = false,
     this.liked = false,
+    this.downloaded = false,
     this.onTap,
     this.onLike,
   });
@@ -27,6 +28,7 @@ class TrackRow extends StatefulWidget {
   final bool isCurrent;
   final bool isPlaying;
   final bool liked;
+  final bool downloaded;
   final VoidCallback? onTap;
   final VoidCallback? onLike;
 
@@ -97,14 +99,31 @@ class _TrackRowState extends State<TrackRow> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      widget.track.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.body.copyWith(
-                        color: titleColor,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            widget.track.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.body.copyWith(
+                              color: titleColor,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (widget.downloaded) ...[
+                          const SizedBox(width: AppSpacing.s2),
+                          Tooltip(
+                            message: '已下载',
+                            child: Icon(
+                              Icons.download_done_rounded,
+                              size: 14,
+                              color: colors.brand,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                     Text(
                       widget.track.artist,

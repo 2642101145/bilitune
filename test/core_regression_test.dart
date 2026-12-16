@@ -602,4 +602,64 @@ void main() {
       expect(state.downloadedPath, '/tmp/bilitune.apk');
     });
   });
+
+  group('download identity matching', () {
+    Track buildTrack({
+      ContentType type = ContentType.video,
+      String? bvid,
+      int? aid,
+      int? cid,
+      int? audioId,
+    }) {
+      return Track(
+        id: 'track-${bvid ?? aid ?? audioId ?? 'x'}',
+        title: 'Song',
+        artist: 'Artist',
+        duration: const Duration(minutes: 3),
+        type: type,
+        gradientSeed: 1,
+        bvid: bvid,
+        aid: aid,
+        cid: cid,
+        audioId: audioId,
+      );
+    }
+
+    test('download keys prefer audio id then bvid/cid then bvid then aid', () {
+      expect(
+        downloadTrackKey(
+          buildTrack(type: ContentType.audio, bvid: 'BV1', audioId: 42),
+        ),
+        'audio:42',
+      );
+      expect(
+        downloadTrackKey(buildTrack(bvid: 'BV1', cid: 9, aid: 7)),
+        'video:BV1:9',
+      );
+      expect(downloadTrackKey(buildTrack(bvid: 'BV1', aid: 7)), 'video:BV1');
+      expect(downloadTrackKey(buildTrack(aid: 7)), 'av:7');
+    });
+
+    test('completed download lookup matches identity and picks newest task', () {
+      final track = buildTrack(bvid: 'BV1', cid: 9, aid: 7);
+      final old = DownloadTask.fromTrack(
+        track,
+        savePath: '/tmp/old.m4a',
+      ).copyWith(
+        status: DownloadTaskStatus.completed,
+        createdAt: DateTime(2026, 1, 1),
+      );
+      final newer = DownloadTask.fromTrack(
+        track,
+        savePath: '/tmp/new.m4a',
+      ).copyWith(
+        status: DownloadTaskStatus.completed,
+        createdAt: DateTime(2026, 1, 2),
+      );
+      final state = DownloadQueueState(tasks: [old, newer]);
+
+      expect(findCompletedDownload(state, track)?.savePath, '/tmp/new.m4a');
+      expect(completedDownloadKeys(state), <String>{'video:BV1:9'});
+    });
+  });
 }

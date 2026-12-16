@@ -52,6 +52,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         ? AppSpacing.s6
         : AppSpacing.s4;
     final state = ref.watch(searchProvider);
+    final downloadedKeys = ref.watch(downloadedTrackKeysProvider);
     final play = ref.read(playbackProvider.notifier);
 
     final tabs = <({String label, SearchMode mode})>[
@@ -157,6 +158,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             TrackRow(
               index: i,
               track: displayItems[i],
+              downloaded: () {
+                final key = downloadTrackKey(displayItems[i]);
+                return key != null && downloadedKeys.contains(key);
+              }(),
               onLike: () => showAddToFavoriteDialog(context, displayItems[i]),
               onTap: () => play.playTrack(displayItems[i], queue: displayItems),
             ),
