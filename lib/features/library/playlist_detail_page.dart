@@ -141,64 +141,79 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
       onRefresh: libraryNotifier.refresh,
       color: colors.brand,
       backgroundColor: colors.bgElevated,
-      child: ListView(
+      child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(pad, AppSpacing.s4, pad, AppSpacing.s12),
-        children: [
-          Row(
-            children: [
-              IconButton(
-                tooltip: '返回',
-                icon: const Icon(Icons.arrow_back_rounded),
-                onPressed: () => context.pop(),
-                color: colors.textPrimary,
-              ),
-              const SizedBox(width: AppSpacing.s2),
-              Expanded(
-                child: Text(
-                  selected.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.titleM.copyWith(
-                    color: colors.textPrimary,
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(pad, AppSpacing.s4, pad, 0),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      IconButton(
+                        tooltip: '返回',
+                        icon: const Icon(Icons.arrow_back_rounded),
+                        onPressed: () => context.pop(),
+                        color: colors.textPrimary,
+                      ),
+                      const SizedBox(width: AppSpacing.s2),
+                      Expanded(
+                        child: Text(
+                          selected.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.titleM.copyWith(
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
+                  const SizedBox(height: AppSpacing.s4),
+                  if (library.errorMessage != null) ...[
+                    Text(
+                      library.errorMessage!,
+                      style: AppTypography.caption.copyWith(
+                        color: colors.error,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.s4),
+                  ],
+                ],
               ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.s4),
-          if (library.errorMessage != null) ...[
-            Text(
-              library.errorMessage!,
-              style: AppTypography.caption.copyWith(color: colors.error),
             ),
-            const SizedBox(height: AppSpacing.s4),
-          ],
-          PlaylistDetailView(
-            playlist: selected,
-            tracks: selectedTracks,
-            trackKeyword: library.trackKeyword,
-            isLoadingTracks:
-                library.isLoading && selected.kind == PlaylistKind.folder,
-            searchController: _searchController,
-            currentTrackId: playback.trackId,
-            isCurrentTrackPlaying: playback.isPlaying,
-            onSearchChanged: _scheduleSearch,
-            onPlayTrack: (track) =>
-                playbackNotifier.playTrack(track, queue: selectedTracks),
-            onPlayAll: selectedTracks.isEmpty
-                ? null
-                : () => playbackNotifier.playTrack(
-                    selectedTracks.first,
-                    queue: selectedTracks,
-                  ),
-            onRemoveTrack: selected.kind == PlaylistKind.folder
-                ? (track) => libraryNotifier.removeTrackFromFavoriteFolder(
-                    track,
-                    selected.mediaId!,
-                  )
-                : null,
           ),
+          SliverPadding(
+            padding: EdgeInsets.symmetric(horizontal: pad),
+            sliver: PlaylistDetailView(
+              playlist: selected,
+              tracks: selectedTracks,
+              trackKeyword: library.trackKeyword,
+              isLoadingTracks:
+                  library.isLoading && selected.kind == PlaylistKind.folder,
+              searchController: _searchController,
+              currentTrackId: playback.trackId,
+              isCurrentTrackPlaying: playback.isPlaying,
+              onSearchChanged: _scheduleSearch,
+              onPlayTrack: (track) =>
+                  playbackNotifier.playTrack(track, queue: selectedTracks),
+              onPlayAll: selectedTracks.isEmpty
+                  ? null
+                  : () => playbackNotifier.playTrack(
+                      selectedTracks.first,
+                      queue: selectedTracks,
+                    ),
+              onRemoveTrack: selected.kind == PlaylistKind.folder
+                  ? (track) => libraryNotifier.removeTrackFromFavoriteFolder(
+                      track,
+                      selected.mediaId!,
+                    )
+                  : null,
+            ),
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.s12)),
         ],
       ),
     );

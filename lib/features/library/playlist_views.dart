@@ -157,131 +157,148 @@ class PlaylistDetailView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          padding: const EdgeInsets.all(AppSpacing.s5),
-          decoration: BoxDecoration(
-            borderRadius: AppRadius.mdAll,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                colors.brand.withValues(alpha: 0.7),
-                colors.accent.withValues(alpha: 0.35),
-                colors.bgElevated,
-              ],
-            ),
-          ),
-          child: Row(
+    // 返回 Sliver 组：歌曲行交给 SliverList.builder 按视口懒构建，
+    // 避免大歌单一次把所有 TrackRow + 封面 widget 全建出来。
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(
-                width: 132,
-                height: 132,
-                child: CoverImage(
-                  url: playlist.coverUrl,
-                  gradientSeed: playlist.gradientSeed,
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.s5),
+                decoration: BoxDecoration(
+                  borderRadius: AppRadius.mdAll,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      colors.brand.withValues(alpha: 0.7),
+                      colors.accent.withValues(alpha: 0.35),
+                      colors.bgElevated,
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: AppSpacing.s5),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Row(
                   children: [
-                    Text(
-                      playlist.badge,
-                      style: AppTypography.overline.copyWith(
-                        color: Colors.white.withValues(alpha: 0.8),
+                    SizedBox(
+                      width: 132,
+                      height: 132,
+                      child: CoverImage(
+                        url: playlist.coverUrl,
+                        gradientSeed: playlist.gradientSeed,
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.s2),
-                    Text(
-                      playlist.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.titleL.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
+                    const SizedBox(width: AppSpacing.s5),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            playlist.badge,
+                            style: AppTypography.overline.copyWith(
+                              color: Colors.white.withValues(alpha: 0.8),
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.s2),
+                          Text(
+                            playlist.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.titleL.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.s2),
+                          Text(
+                            playlist.intro?.isNotEmpty ?? false
+                                ? playlist.intro!
+                                : playlist.subtitle,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.body.copyWith(
+                              color: Colors.white.withValues(alpha: 0.82),
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.s4),
+                          FilledButton.icon(
+                            onPressed: onPlayAll,
+                            icon: const Icon(Icons.play_arrow_rounded),
+                            label: const Text('播放'),
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: AppSpacing.s2),
-                    Text(
-                      playlist.intro?.isNotEmpty ?? false
-                          ? playlist.intro!
-                          : playlist.subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.body.copyWith(
-                        color: Colors.white.withValues(alpha: 0.82),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.s4),
-                    FilledButton.icon(
-                      onPressed: onPlayAll,
-                      icon: const Icon(Icons.play_arrow_rounded),
-                      label: const Text('播放'),
                     ),
                   ],
                 ),
               ),
+              const SizedBox(height: AppSpacing.s5),
+              Row(
+                children: [
+                  Expanded(
+                    child: TrackSearchField(
+                      controller: searchController,
+                      onChanged: onSearchChanged,
+                    ),
+                  ),
+                  if (trackKeyword.isNotEmpty) ...[
+                    const SizedBox(width: AppSpacing.s2),
+                    IconButton(
+                      tooltip: '清空搜索',
+                      onPressed: () {
+                        searchController.clear();
+                        onSearchChanged('');
+                      },
+                      icon: Icon(
+                        Icons.close_rounded,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              if (isLoadingTracks) ...[
+                const SizedBox(height: AppSpacing.s3),
+                const LinearProgressIndicator(minHeight: 2),
+              ],
+              const SizedBox(height: AppSpacing.s4),
+              if (tracks.isEmpty)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(AppSpacing.s5),
+                  decoration: BoxDecoration(
+                    color: colors.bgElevated,
+                    borderRadius: AppRadius.mdAll,
+                  ),
+                  child: Text(
+                    trackKeyword.isNotEmpty ? '没有找到匹配的歌曲' : playlist.emptyText,
+                    style: AppTypography.body.copyWith(
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
-        const SizedBox(height: AppSpacing.s5),
-        Row(
-          children: [
-            Expanded(
-              child: TrackSearchField(
-                controller: searchController,
-                onChanged: onSearchChanged,
-              ),
-            ),
-            if (trackKeyword.isNotEmpty) ...[
-              const SizedBox(width: AppSpacing.s2),
-              IconButton(
-                tooltip: '清空搜索',
-                onPressed: () {
-                  searchController.clear();
-                  onSearchChanged('');
-                },
-                icon: Icon(Icons.close_rounded, color: colors.textSecondary),
-              ),
-            ],
-          ],
-        ),
-        if (isLoadingTracks) ...[
-          const SizedBox(height: AppSpacing.s3),
-          const LinearProgressIndicator(minHeight: 2),
-        ],
-        const SizedBox(height: AppSpacing.s4),
-        if (tracks.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(AppSpacing.s5),
-            decoration: BoxDecoration(
-              color: colors.bgElevated,
-              borderRadius: AppRadius.mdAll,
-            ),
-            child: Text(
-              trackKeyword.isNotEmpty ? '没有找到匹配的歌曲' : playlist.emptyText,
-              style: AppTypography.body.copyWith(color: colors.textSecondary),
-            ),
-          )
-        else
-          for (int i = 0; i < tracks.length; i++)
-            TrackRow(
-              index: i,
-              track: tracks[i],
-              isCurrent: currentTrackId == tracks[i].id,
-              isPlaying:
-                  isCurrentTrackPlaying && currentTrackId == tracks[i].id,
-              liked: playlist.kind == PlaylistKind.folder,
-              onLike: onRemoveTrack == null
-                  ? null
-                  : () => onRemoveTrack!(tracks[i]),
-              onTap: () => onPlayTrack(tracks[i]),
-            ),
+        if (tracks.isNotEmpty)
+          SliverList.builder(
+            itemCount: tracks.length,
+            itemBuilder: (context, i) {
+              final track = tracks[i];
+              return TrackRow(
+                index: i,
+                track: track,
+                isCurrent: currentTrackId == track.id,
+                isPlaying: isCurrentTrackPlaying && currentTrackId == track.id,
+                liked: playlist.kind == PlaylistKind.folder,
+                onLike: onRemoveTrack == null
+                    ? null
+                    : () => onRemoveTrack!(track),
+                onTap: () => onPlayTrack(track),
+              );
+            },
+          ),
       ],
     );
   }

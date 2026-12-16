@@ -135,30 +135,51 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       onRefresh: libraryNotifier.refresh,
       color: colors.brand,
       backgroundColor: colors.bgElevated,
-      child: ListView(
+      child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(pad, AppSpacing.s4, pad, AppSpacing.s12),
-        children: [
-          Text(
-            '我的歌单',
-            style: AppTypography.titleL.copyWith(color: colors.textPrimary),
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(pad, AppSpacing.s4, pad, 0),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '我的歌单',
+                    style: AppTypography.titleL.copyWith(
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                  if (!auth.isSignedIn) ...[
+                    const SizedBox(height: AppSpacing.s3),
+                    Text(
+                      '登录后可同步 B 站收藏夹；最近播放和我的下载可直接使用。',
+                      style: AppTypography.caption.copyWith(
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: AppSpacing.s5),
+                  if (library.errorMessage != null) ...[
+                    Text(
+                      library.errorMessage!,
+                      style: AppTypography.caption.copyWith(
+                        color: colors.error,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.s4),
+                  ],
+                ],
+              ),
+            ),
           ),
-          if (!auth.isSignedIn) ...[
-            const SizedBox(height: AppSpacing.s3),
-            Text(
-              '登录后可同步 B 站收藏夹；最近播放和我的下载可直接使用。',
-              style: AppTypography.caption.copyWith(color: colors.textSecondary),
-            ),
-          ],
-          const SizedBox(height: AppSpacing.s5),
-          if (library.errorMessage != null) ...[
-            Text(
-              library.errorMessage!,
-              style: AppTypography.caption.copyWith(color: colors.error),
-            ),
-            const SizedBox(height: AppSpacing.s4),
-          ],
-          content,
+          SliverPadding(
+            padding: EdgeInsets.symmetric(horizontal: pad),
+            sliver: isDesktop
+                ? playlistDetail
+                : SliverToBoxAdapter(child: content),
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.s12)),
         ],
       ),
     );

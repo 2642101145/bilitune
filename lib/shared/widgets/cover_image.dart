@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
@@ -31,13 +33,36 @@ class CoverImage extends StatelessWidget {
 
     Widget content = url == null
         ? _Placeholder(seed: gradientSeed, isCircle: isCircle)
-        : CachedNetworkImage(
-            imageUrl: url!,
-            fit: BoxFit.cover,
-            placeholder: (_, _) =>
-                _Placeholder(seed: gradientSeed, isCircle: isCircle),
-            errorWidget: (_, _, _) =>
-                _Placeholder(seed: gradientSeed, isCircle: isCircle),
+        : LayoutBuilder(
+            builder: (context, constraints) {
+              // 不设解码尺寸时 CachedNetworkImage 会按封面原图分辨率解码，
+              // B 站原图动辄 1080p+，40dp 的列表缩略图也会占数 MB 原生内存；
+              // 2GB 设备打开几十首不重复封面的歌单会被系统 lowmemorykiller 杀掉。
+              // 只按显示框最大边 × DPR × 2 限制解码宽度：ResizeImage 保持原图
+              // 比例（只传宽不传高避免拉伸），2 倍宽度足够 16:9 / 1:1 封面裁切。
+              final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+              final width = constraints.hasBoundedWidth
+                  ? constraints.maxWidth
+                  : 0.0;
+              final height = constraints.hasBoundedHeight
+                  ? constraints.maxHeight
+                  : 0.0;
+              final maxSide = math.max(width, height);
+              int? memCacheWidth;
+              if (maxSide.isFinite && maxSide > 0) {
+                final target = (maxSide * dpr * 2).ceil();
+                memCacheWidth = math.min(2048, math.max(64, target));
+              }
+              return CachedNetworkImage(
+                imageUrl: url!,
+                fit: BoxFit.cover,
+                memCacheWidth: memCacheWidth,
+                placeholder: (_, _) =>
+                    _Placeholder(seed: gradientSeed, isCircle: isCircle),
+                errorWidget: (_, _, _) =>
+                    _Placeholder(seed: gradientSeed, isCircle: isCircle),
+              );
+            },
           );
 
     if (isCircle) {
