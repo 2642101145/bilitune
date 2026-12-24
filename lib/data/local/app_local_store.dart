@@ -8,6 +8,7 @@ class AppLocalStore {
   AppLocalStore(this._prefs);
 
   static const _themeModeKey = 'settings.theme_mode';
+  static const _themeAccentKey = 'settings.theme_accent';
   static const _windowCloseBehaviorKey = 'settings.window_close_behavior';
   static const _playbackSettingsKey = 'settings.playback';
   static const _downloadSettingsKey = 'settings.download';
@@ -29,6 +30,11 @@ class AppLocalStore {
 
   Future<void> saveThemeMode(String value) =>
       _prefs.setString(_themeModeKey, value);
+
+  Future<String?> readThemeAccent() => _prefs.getString(_themeAccentKey);
+
+  Future<void> saveThemeAccent(String value) =>
+      _prefs.setString(_themeAccentKey, value);
 
   /// 镜像配置缓存：网络不通时仍能用上次拉到的源列表。
   Future<String?> readMirrorConfig() => _prefs.getString(_mirrorConfigKey);

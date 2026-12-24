@@ -1,50 +1,108 @@
 part of '../providers.dart';
 
+ThemeMode decodeThemeMode(String? value) {
+  return switch (value) {
+    'light' => ThemeMode.light,
+    'dark' => ThemeMode.dark,
+    _ => ThemeMode.system,
+  };
+}
+
+String encodeThemeMode(ThemeMode mode) {
+  return switch (mode) {
+    ThemeMode.light => 'light',
+    ThemeMode.dark => 'dark',
+    ThemeMode.system => 'system',
+  };
+}
+
+extension ThemeModeLabelX on ThemeMode {
+  String get label => switch (this) {
+    ThemeMode.system => '跟随系统',
+    ThemeMode.light => '浅色',
+    ThemeMode.dark => '深色',
+  };
+}
+
+final themeModeBootstrapProvider = Provider<ThemeMode?>((ref) => null);
+
 class ThemeModeNotifier extends Notifier<ThemeMode> {
   bool _hydrated = false;
 
   @override
   ThemeMode build() {
+    final bootstrap = ref.read(themeModeBootstrapProvider);
     if (!_hydrated) {
       _hydrated = true;
-      unawaited(_load());
+      if (bootstrap == null) unawaited(_load());
     }
-    return ThemeMode.dark;
+    return bootstrap ?? ThemeMode.system;
   }
 
   Future<void> _load() async {
     final value = await ref.read(appLocalStoreProvider).readThemeMode();
-    if (value == null) return;
-    state = _decode(value);
+    if (value != null) state = decodeThemeMode(value);
   }
 
-  void toggle() =>
-      set(state == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark);
+  /// 顶栏快捷切换：跟随系统 → 浅色 → 深色 → 跟随系统。
+  void cycle() {
+    final order = ThemeMode.values;
+    set(order[(state.index + 1) % order.length]);
+  }
 
   void set(ThemeMode mode) {
     state = mode;
-    unawaited(ref.read(appLocalStoreProvider).saveThemeMode(_encode(mode)));
-  }
-
-  ThemeMode _decode(String value) {
-    return switch (value) {
-      'light' => ThemeMode.light,
-      'system' => ThemeMode.system,
-      _ => ThemeMode.dark,
-    };
-  }
-
-  String _encode(ThemeMode mode) {
-    return switch (mode) {
-      ThemeMode.light => 'light',
-      ThemeMode.system => 'system',
-      ThemeMode.dark => 'dark',
-    };
+    unawaited(
+      ref.read(appLocalStoreProvider).saveThemeMode(encodeThemeMode(mode)),
+    );
   }
 }
 
 final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(
   ThemeModeNotifier.new,
+);
+
+ThemeAccent decodeThemeAccent(String? value) {
+  for (final accent in ThemeAccent.values) {
+    if (accent.name == value) return accent;
+  }
+  return ThemeAccent.bilibili;
+}
+
+String encodeThemeAccent(ThemeAccent accent) => accent.name;
+
+final themeAccentBootstrapProvider = Provider<ThemeAccent?>((ref) => null);
+
+class ThemeAccentNotifier extends Notifier<ThemeAccent> {
+  bool _hydrated = false;
+
+  @override
+  ThemeAccent build() {
+    final bootstrap = ref.read(themeAccentBootstrapProvider);
+    if (!_hydrated) {
+      _hydrated = true;
+      if (bootstrap == null) unawaited(_load());
+    }
+    return bootstrap ?? ThemeAccent.bilibili;
+  }
+
+  Future<void> _load() async {
+    final value = await ref.read(appLocalStoreProvider).readThemeAccent();
+    if (value != null) state = decodeThemeAccent(value);
+  }
+
+  void set(ThemeAccent accent) {
+    state = accent;
+    unawaited(
+      ref
+          .read(appLocalStoreProvider)
+          .saveThemeAccent(encodeThemeAccent(accent)),
+    );
+  }
+}
+
+final themeAccentProvider = NotifierProvider<ThemeAccentNotifier, ThemeAccent>(
+  ThemeAccentNotifier.new,
 );
 
 class WindowCloseBehaviorNotifier extends Notifier<WindowCloseBehavior> {

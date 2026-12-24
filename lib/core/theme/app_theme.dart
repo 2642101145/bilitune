@@ -8,8 +8,11 @@ import 'app_typography.dart';
 class AppTheme {
   const AppTheme._();
 
-  static ThemeData dark() => _build(BiliColors.dark, Brightness.dark);
-  static ThemeData light() => _build(BiliColors.light, Brightness.light);
+  static ThemeData dark([ThemeAccent accent = ThemeAccent.bilibili]) =>
+      _build(BiliColors.forAccent(accent, Brightness.dark), Brightness.dark);
+
+  static ThemeData light([ThemeAccent accent = ThemeAccent.bilibili]) =>
+      _build(BiliColors.forAccent(accent, Brightness.light), Brightness.light);
 
   static ThemeData _build(BiliColors c, Brightness brightness) {
     final colorScheme = ColorScheme(

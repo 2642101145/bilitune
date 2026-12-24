@@ -70,7 +70,7 @@ class _StartupRevealState extends State<StartupReveal>
                 return CustomPaint(
                   painter: _StartupRevealPainter(
                     progress: _controller.value,
-                    colors: BiliColors.dark,
+                    colors: context.colors,
                   ),
                   child: const SizedBox.expand(),
                 );
@@ -108,7 +108,7 @@ class _StartupRevealPainter extends CustomPainter {
           Offset.zero,
           Offset(size.width, size.height),
           [
-            const Color(0xFF050507),
+            colors.bgSidebar,
             colors.bgBase,
             Color.lerp(colors.bgBase, colors.brandDark, 0.18)!,
           ],
@@ -171,7 +171,7 @@ class _StartupRevealPainter extends CustomPainter {
     final linePaint = Paint()
       ..strokeWidth = 1.2
       ..strokeCap = StrokeCap.round
-      ..color = Colors.white.withValues(alpha: 0.16 + reveal * 0.20);
+      ..color = colors.textPrimary.withValues(alpha: 0.16 + reveal * 0.20);
     canvas.drawLine(
       Offset(center.dx - width / 2, center.dy),
       Offset(center.dx + width / 2, center.dy),
@@ -203,7 +203,7 @@ class _StartupRevealPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.1
-        ..color = Colors.white.withValues(alpha: 0.13 + appear * 0.20),
+        ..color = colors.textPrimary.withValues(alpha: 0.13 + appear * 0.20),
     );
     final playPath = Path()
       ..moveTo(-6 * scale, -12 * scale)
@@ -230,7 +230,7 @@ class _StartupRevealPainter extends CustomPainter {
     final scan = _interval(0.40, 0.90);
     final center = Offset(size.width / 2, size.height * 0.40);
     final style = AppTypography.hero.copyWith(
-      color: Colors.white.withValues(alpha: 0.20 + appear * 0.76),
+      color: colors.textPrimary.withValues(alpha: 0.20 + appear * 0.76),
       fontSize: size.width < 720 ? 38 : 52,
       fontWeight: FontWeight.w800,
       letterSpacing: 0,
@@ -277,7 +277,7 @@ class _StartupRevealPainter extends CustomPainter {
       Paint()
         ..strokeWidth = 2
         ..strokeCap = StrokeCap.round
-        ..color = Colors.white.withValues(alpha: 0.10),
+        ..color = colors.textPrimary.withValues(alpha: 0.10),
     );
     canvas.drawLine(
       Offset(left, y),

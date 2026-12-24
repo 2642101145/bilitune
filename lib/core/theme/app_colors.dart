@@ -1,5 +1,25 @@
 import 'package:flutter/material.dart';
 
+/// 用户可选主题色。浅色/深色各给一档对比度校正后的 brand 值，
+/// 默认 B 站粉保持原有设计 token 不变。
+enum ThemeAccent {
+  bilibili('B站粉', light: Color(0xFFE85680), dark: Color(0xFFFB7299)),
+  blue('晴空蓝', light: Color(0xFF2B7DE9), dark: Color(0xFF5AA9FF)),
+  purple('星云紫', light: Color(0xFF7C5CFC), dark: Color(0xFFA78BFA)),
+  green('青柠绿', light: Color(0xFF0FA968), dark: Color(0xFF34D399)),
+  orange('暖阳橙', light: Color(0xFFE0600C), dark: Color(0xFFFB923C)),
+  cyan('薄荷青', light: Color(0xFF0891B2), dark: Color(0xFF22D3EE));
+
+  const ThemeAccent(this.label, {required this.light, required this.dark});
+
+  final String label;
+  final Color light;
+  final Color dark;
+
+  Color forBrightness(Brightness brightness) =>
+      brightness == Brightness.dark ? dark : light;
+}
+
 /// BiliTune design tokens for surface/brand/text/semantic colors, exposed as a
 /// [ThemeExtension] so they switch automatically with dark/light mode.
 ///
@@ -75,6 +95,24 @@ class BiliColors extends ThemeExtension<BiliColors> {
     error: Color(0xFFE91429),
     info: Color(0xFF00AEEC),
   );
+
+  static BiliColors forAccent(ThemeAccent accent, Brightness brightness) {
+    if (accent == ThemeAccent.bilibili) {
+      return brightness == Brightness.dark ? dark : light;
+    }
+    final base = brightness == Brightness.dark ? dark : light;
+    final brand = accent.forBrightness(brightness);
+    final hsl = HSLColor.fromColor(brand);
+    return base.copyWith(
+      brand: brand,
+      brandLight: hsl
+          .withLightness((hsl.lightness + 0.10).clamp(0.0, 1.0))
+          .toColor(),
+      brandDark: hsl
+          .withLightness((hsl.lightness - 0.10).clamp(0.0, 1.0))
+          .toColor(),
+    );
+  }
 
   static const BiliColors light = BiliColors(
     brand: Color(0xFFE85680), // -10% lightness for contrast on light surfaces

@@ -32,7 +32,9 @@ class SettingsPage extends ConsumerWidget {
     final pad = width >= AppLayout.desktopBreakpoint
         ? AppSpacing.s6
         : AppSpacing.s4;
-    final isDark = ref.watch(themeModeProvider) == ThemeMode.dark;
+    final themeMode = ref.watch(themeModeProvider);
+    final themeAccent = ref.watch(themeAccentProvider);
+    final systemBrightness = MediaQuery.platformBrightnessOf(context);
     final closeBehavior = ref.watch(windowCloseBehaviorProvider);
     final playbackSettings = ref.watch(playbackSettingsProvider);
     final downloadSettings = ref.watch(downloadSettingsProvider);
@@ -57,24 +59,68 @@ class SettingsPage extends ConsumerWidget {
         _Section(
           title: '外观',
           children: [
-            _SwitchTile(
+            _DropdownTile<ThemeMode>(
               icon: Icons.dark_mode_outlined,
               title: '深色模式',
-              subtitle: '关闭后切换为浅色主题',
-              value: isDark,
-              onChanged: (_) => ref.read(themeModeProvider.notifier).toggle(),
+              subtitle: themeMode == ThemeMode.system
+                  ? '跟随系统外观（当前${systemBrightness == Brightness.dark ? '深色' : '浅色'}）'
+                  : '手动选择主题',
+              value: themeMode,
+              values: const <ThemeMode>[
+                ThemeMode.system,
+                ThemeMode.dark,
+                ThemeMode.light,
+              ],
+              labelFor: (mode) => mode.label,
+              onChanged: (mode) =>
+                  ref.read(themeModeProvider.notifier).set(mode),
             ),
             _NavTile(
               icon: Icons.palette_outlined,
               title: '主题色',
-              trailing: Container(
-                width: 20,
-                height: 20,
-                decoration: BoxDecoration(
-                  color: colors.brand,
-                  shape: BoxShape.circle,
+              trailing: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 160),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 20,
+                      height: 20,
+                      decoration: BoxDecoration(
+                        color: themeAccent.forBrightness(
+                          Theme.of(context).brightness,
+                        ),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.s2),
+                    Flexible(
+                      child: Text(
+                        themeAccent.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.body.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: colors.textTertiary,
+                    ),
+                  ],
                 ),
               ),
+              onTap: () async {
+                final picked = await showThemeAccentDialog(
+                  context,
+                  current: themeAccent,
+                );
+                if (picked != null && context.mounted) {
+                  ref.read(themeAccentProvider.notifier).set(picked);
+                }
+              },
             ),
           ],
         ),
@@ -397,6 +443,95 @@ class SettingsPage extends ConsumerWidget {
 
 void showAccountDialog(BuildContext context) {
   showDialog<void>(context: context, builder: (_) => const AccountDialog());
+}
+
+Future<ThemeAccent?> showThemeAccentDialog(
+  BuildContext context, {
+  required ThemeAccent current,
+}) {
+  return showDialog<ThemeAccent>(
+    context: context,
+    builder: (dialogContext) {
+      final colors = dialogContext.colors;
+      final brightness = Theme.of(dialogContext).brightness;
+      return AlertDialog(
+        backgroundColor: colors.bgElevated,
+        title: Text(
+          '主题色',
+          style: AppTypography.titleM.copyWith(color: colors.textPrimary),
+        ),
+        content: SizedBox(
+          width: 280,
+          child: Wrap(
+            spacing: AppSpacing.s3,
+            runSpacing: AppSpacing.s3,
+            children: [
+              for (final accent in ThemeAccent.values)
+                _ThemeAccentOption(
+                  accent: accent,
+                  color: accent.forBrightness(brightness),
+                  selected: accent == current,
+                  onTap: () => Navigator.of(dialogContext).pop(accent),
+                ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _ThemeAccentOption extends StatelessWidget {
+  const _ThemeAccentOption({
+    required this.accent,
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final ThemeAccent accent;
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return SizedBox(
+      width: 80,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            onTap: onTap,
+            customBorder: const CircleBorder(),
+            child: Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+                border: selected
+                    ? Border.all(color: colors.textPrimary, width: 2)
+                    : null,
+              ),
+              child: selected
+                  ? const Icon(Icons.check_rounded, color: Colors.white, size: 24)
+                  : null,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s1),
+          Text(
+            accent.label,
+            style: AppTypography.caption.copyWith(
+              color: selected ? colors.textPrimary : colors.textSecondary,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 const _githubRepositoryUrl = GithubRepositoryConfig.htmlUrl;

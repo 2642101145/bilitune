@@ -21,6 +21,7 @@ import '../core/network/bili_wbi_signer.dart';
 import '../core/platform/system_media_controls.dart';
 import '../core/platform/windows_hotkeys.dart';
 import '../core/platform/windows_startup.dart';
+import '../core/theme/app_colors.dart';
 import '../core/utils/format.dart';
 import '../core/utils/shuffle_queue.dart';
 import '../data/local/app_local_store.dart';

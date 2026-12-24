@@ -55,6 +55,7 @@ class _BiliTuneAppState extends ConsumerState<BiliTuneApp>
   @override
   Widget build(BuildContext context) {
     final themeMode = ref.watch(themeModeProvider);
+    final themeAccent = ref.watch(themeAccentProvider);
     final lowPerformanceMode = ref.watch(lowPerformanceModeProvider);
     ref.listen(playbackProvider, (_, next) {
       if (Platform.isWindows) unawaited(_syncTray(next));
@@ -66,8 +67,8 @@ class _BiliTuneAppState extends ConsumerState<BiliTuneApp>
     return MaterialApp.router(
       title: 'BiliTune',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
+      theme: AppTheme.light(themeAccent),
+      darkTheme: AppTheme.dark(themeAccent),
       themeMode: themeMode,
       routerConfig: appRouter,
       backButtonDispatcher: safeBackButtonDispatcher,

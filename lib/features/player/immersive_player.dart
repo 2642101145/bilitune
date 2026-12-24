@@ -163,7 +163,8 @@ class _ImmersivePlayerState extends ConsumerState<ImmersivePlayer> {
 
   @override
   Widget build(BuildContext context) {
-    const colors = BiliColors.dark;
+    final themeAccent = ref.watch(themeAccentProvider);
+    final colors = BiliColors.forAccent(themeAccent, Brightness.dark);
     final media = MediaQuery.sizeOf(context);
     final compact = media.width < 720;
     final lowPerformanceMode = ref.watch(lowPerformanceModeProvider);
@@ -186,7 +187,7 @@ class _ImmersivePlayerState extends ConsumerState<ImmersivePlayer> {
     return Theme(
       data: Theme.of(
         context,
-      ).copyWith(extensions: const <ThemeExtension<dynamic>>[BiliColors.dark]),
+      ).copyWith(extensions: <ThemeExtension<dynamic>>[colors]),
       child: Material(
         color: Colors.transparent,
         child: MouseRegion(
@@ -1040,7 +1041,7 @@ class _MobileDeckImmersiveBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    const colors = BiliColors.dark;
+    final colors = context.colors;
     final media = MediaQuery.sizeOf(context);
     final topInset = MediaQuery.paddingOf(context).top;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
@@ -1140,7 +1141,7 @@ class _MobileImmersiveTransportControls extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    const colors = BiliColors.dark;
+    final colors = context.colors;
     final snapshot = ref.watch(
       playbackProvider.select(
         (state) => (
@@ -2424,7 +2425,7 @@ class _TiltImmersiveStageState extends ConsumerState<_TiltImmersiveStage>
 
   @override
   Widget build(BuildContext context) {
-    const colors = BiliColors.dark;
+    final colors = context.colors;
     return SizedBox.expand(
       child: widget.lyrics.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -2904,7 +2905,7 @@ class _TiltStageMeta extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    const colors = BiliColors.dark;
+    final colors = context.colors;
     final position = ref.watch(
       playbackProvider.select((state) => state.position),
     );
@@ -3027,7 +3028,7 @@ class _CoverColumn extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    const colors = BiliColors.dark;
+    final colors = context.colors;
     final snapshot = ref.watch(
       playbackProvider.select(
         (state) => (
@@ -3420,7 +3421,7 @@ class _ImmersiveLyricsState extends State<_ImmersiveLyrics> {
 
   @override
   Widget build(BuildContext context) {
-    const colors = BiliColors.dark;
+    final colors = context.colors;
     return widget.lyrics.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (_, _) =>
@@ -3530,7 +3531,7 @@ class _LyricsMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const colors = BiliColors.dark;
+    final colors = context.colors;
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -3576,7 +3577,7 @@ class _TopControls extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    const colors = BiliColors.dark;
+    final colors = context.colors;
     final isPlaying = ref.watch(
       playbackProvider.select((state) => state.isPlaying),
     );
@@ -3740,7 +3741,7 @@ class _TopIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const colors = BiliColors.dark;
+    final colors = context.colors;
     final color = active || emphasized
         ? colors.textPrimary
         : colors.textSecondary;

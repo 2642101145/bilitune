@@ -14,6 +14,7 @@ import 'core/platform/notification_permission.dart';
 import 'core/platform/single_instance.dart';
 import 'core/platform/system_media_controls.dart';
 import 'core/platform/windows_hotkeys.dart';
+import 'core/theme/app_colors.dart';
 import 'data/local/app_local_store.dart';
 import 'state/providers.dart';
 
@@ -62,6 +63,8 @@ Future<void> main() async {
   runApp(
     ProviderScope(
       overrides: [
+        themeModeBootstrapProvider.overrideWithValue(bootstrap.themeMode),
+        themeAccentBootstrapProvider.overrideWithValue(bootstrap.themeAccent),
         playbackSettingsBootstrapProvider.overrideWithValue(
           bootstrap.playbackSettings,
         ),
@@ -90,11 +93,15 @@ Future<_BootstrapState> _loadBootstrapState({
         store.readWindowsHotkeys()
       else
         Future<Object?>.value(const <Map<String, dynamic>>[]),
+      store.readThemeMode(),
+      store.readThemeAccent(),
     ]);
     final playbackSettingsRaw = results[0] as Map<String, dynamic>?;
     final downloadSettingsRaw = results[1] as Map<String, dynamic>?;
     final playbackRaw = results[2] as Map<String, dynamic>?;
     final hotkeysRaw = results[3] as List<Map<String, dynamic>>;
+    final themeModeRaw = results[4] as String?;
+    final themeAccentRaw = results[5] as String?;
     return _BootstrapState(
       playbackSettings: playbackSettingsRaw == null
           ? PlaybackSettings(lowPerformanceMode: defaultLowPerformance)
@@ -107,6 +114,8 @@ Future<_BootstrapState> _loadBootstrapState({
           : DownloadSettings.fromJson(downloadSettingsRaw),
       playback: playbackRaw == null ? null : PlaybackState.fromJson(playbackRaw),
       hotkeys: _decodeWindowsHotkeys(hotkeysRaw),
+      themeMode: decodeThemeMode(themeModeRaw),
+      themeAccent: decodeThemeAccent(themeAccentRaw),
     );
   } catch (_) {
     return _BootstrapState(
@@ -139,10 +148,14 @@ class _BootstrapState {
     this.downloadSettings,
     this.playback,
     this.hotkeys = const <WindowsHotkeyBinding>[],
+    this.themeMode = ThemeMode.system,
+    this.themeAccent = ThemeAccent.bilibili,
   });
 
   final PlaybackSettings? playbackSettings;
   final DownloadSettings? downloadSettings;
   final PlaybackState? playback;
   final List<WindowsHotkeyBinding> hotkeys;
+  final ThemeMode themeMode;
+  final ThemeAccent themeAccent;
 }

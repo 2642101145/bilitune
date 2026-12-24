@@ -58,10 +58,9 @@ class TopBar extends ConsumerWidget {
           ),
           const SizedBox(width: AppSpacing.s4),
           _CircleIcon(
-            icon: themeMode == ThemeMode.dark
-                ? Icons.light_mode_outlined
-                : Icons.dark_mode_outlined,
-            onTap: () => ref.read(themeModeProvider.notifier).toggle(),
+            icon: _themeModeIcon(themeMode),
+            tooltip: themeMode.label,
+            onTap: () => ref.read(themeModeProvider.notifier).cycle(),
           ),
           // 消息中心暂未实现，图标先保留：Icons.notifications_none_rounded
           if (Platform.isWindows) ...[
@@ -76,16 +75,27 @@ class TopBar extends ConsumerWidget {
   }
 }
 
+IconData _themeModeIcon(ThemeMode mode) => switch (mode) {
+  ThemeMode.system => Icons.brightness_auto_outlined,
+  ThemeMode.light => Icons.light_mode_outlined,
+  ThemeMode.dark => Icons.dark_mode_outlined,
+};
+
 class _CircleIcon extends StatelessWidget {
-  const _CircleIcon({required this.icon, required this.onTap});
+  const _CircleIcon({
+    required this.icon,
+    required this.onTap,
+    this.tooltip,
+  });
 
   final IconData icon;
   final VoidCallback onTap;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Material(
+    final button = Material(
       color: colors.bgSurface,
       shape: const CircleBorder(),
       child: InkWell(
@@ -97,6 +107,8 @@ class _CircleIcon extends StatelessWidget {
         ),
       ),
     );
+    final label = tooltip;
+    return label == null ? button : Tooltip(message: label, child: button);
   }
 }
 

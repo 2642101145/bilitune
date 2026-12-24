@@ -2,6 +2,8 @@ import 'dart:io' show Platform;
 import 'dart:math' show Random;
 
 import 'package:bilitune/core/audio/equalizer_filter.dart';
+import 'package:bilitune/core/theme/app_colors.dart';
+import 'package:bilitune/core/theme/app_theme.dart';
 import 'package:bilitune/core/utils/shuffle_queue.dart';
 import 'package:bilitune/core/platform/single_instance.dart';
 import 'package:bilitune/core/network/bili_cookie_store.dart';
@@ -13,6 +15,7 @@ import 'package:bilitune/data/services/bili_api_service.dart';
 import 'package:bilitune/data/services/github_release_service.dart';
 import 'package:bilitune/state/providers.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -142,6 +145,148 @@ void main() {
         isRemoteReleaseNewer(currentVersion: '1.2.3', remoteTag: 'v1.2.2'),
         isFalse,
       );
+    });
+  });
+
+  group('ThemeAccent', () {
+    setUp(() {
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+    });
+
+    test('keeps default Bilibili brand tokens unchanged', () {
+      expect(ThemeAccent.values.length, 6);
+      final dark = BiliColors.forAccent(
+        ThemeAccent.bilibili,
+        Brightness.dark,
+      );
+      final light = BiliColors.forAccent(
+        ThemeAccent.bilibili,
+        Brightness.light,
+      );
+      expect(dark.brand, BiliColors.dark.brand);
+      expect(dark.brandLight, BiliColors.dark.brandLight);
+      expect(dark.brandDark, BiliColors.dark.brandDark);
+      expect(light.brand, BiliColors.light.brand);
+      expect(light.brandLight, BiliColors.light.brandLight);
+      expect(light.brandDark, BiliColors.light.brandDark);
+    });
+
+    test('maps each preset into dark and light AppTheme extensions', () {
+      for (final accent in ThemeAccent.values) {
+        final dark = AppTheme.dark(accent).extension<BiliColors>()!;
+        final light = AppTheme.light(accent).extension<BiliColors>()!;
+        expect(dark.brand, accent.dark);
+        expect(light.brand, accent.light);
+        expect(dark.brandLight != dark.brand, isTrue);
+        expect(dark.brandDark != dark.brand, isTrue);
+        expect(light.brandLight != light.brand, isTrue);
+        expect(light.brandDark != light.brand, isTrue);
+      }
+      expect(
+        AppTheme.dark().extension<BiliColors>()!.brand,
+        BiliColors.dark.brand,
+      );
+    });
+
+    test('decodes saved accents and falls back to bilibili', () {
+      expect(decodeThemeAccent(null), ThemeAccent.bilibili);
+      expect(decodeThemeAccent('unknown'), ThemeAccent.bilibili);
+      for (final accent in ThemeAccent.values) {
+        expect(decodeThemeAccent(encodeThemeAccent(accent)), accent);
+      }
+    });
+
+    test('persists selection and honours bootstrap without async overwrite',
+        () async {
+      final store = AppLocalStore(SharedPreferencesAsync());
+      await store.saveThemeAccent('green');
+      final container = ProviderContainer(
+        overrides: [
+          themeAccentBootstrapProvider.overrideWithValue(ThemeAccent.green),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      expect(container.read(themeAccentProvider), ThemeAccent.green);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(container.read(themeAccentProvider), ThemeAccent.green);
+
+      container.read(themeAccentProvider.notifier).set(ThemeAccent.blue);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(container.read(themeAccentProvider), ThemeAccent.blue);
+      expect(await store.readThemeAccent(), 'blue');
+    });
+  });
+
+  group('ThemeMode', () {
+    setUp(() {
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+    });
+
+    test('defaults to system and decodes legacy saved values', () {
+      expect(decodeThemeMode(null), ThemeMode.system);
+      expect(decodeThemeMode('system'), ThemeMode.system);
+      expect(decodeThemeMode('light'), ThemeMode.light);
+      expect(decodeThemeMode('dark'), ThemeMode.dark);
+      expect(decodeThemeMode('unknown'), ThemeMode.system);
+      expect(encodeThemeMode(ThemeMode.system), 'system');
+      expect(encodeThemeMode(ThemeMode.light), 'light');
+      expect(encodeThemeMode(ThemeMode.dark), 'dark');
+      expect(ThemeMode.system.label, '跟随系统');
+      expect(ThemeMode.light.label, '浅色');
+      expect(ThemeMode.dark.label, '深色');
+    });
+
+    test('cycles system -> light -> dark -> system and persists', () async {
+      final container = ProviderContainer(
+        overrides: [
+          themeModeBootstrapProvider.overrideWithValue(ThemeMode.system),
+        ],
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(themeModeProvider.notifier);
+
+      expect(container.read(themeModeProvider), ThemeMode.system);
+      notifier.cycle();
+      expect(container.read(themeModeProvider), ThemeMode.light);
+      notifier.cycle();
+      expect(container.read(themeModeProvider), ThemeMode.dark);
+      notifier.cycle();
+      expect(container.read(themeModeProvider), ThemeMode.system);
+
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(
+        await AppLocalStore(SharedPreferencesAsync()).readThemeMode(),
+        'system',
+      );
+    });
+
+    test('bootstrap wins over async load and avoids first-frame flash', () async {
+      final store = AppLocalStore(SharedPreferencesAsync());
+      await store.saveThemeMode('dark');
+      final container = ProviderContainer(
+        overrides: [
+          themeModeBootstrapProvider.overrideWithValue(ThemeMode.dark),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      expect(container.read(themeModeProvider), ThemeMode.dark);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(container.read(themeModeProvider), ThemeMode.dark);
+    });
+
+    test('loads saved theme when bootstrap is unavailable', () async {
+      final store = AppLocalStore(SharedPreferencesAsync());
+      await store.saveThemeMode('light');
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      expect(container.read(themeModeProvider), ThemeMode.system);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(container.read(themeModeProvider), ThemeMode.light);
     });
   });
 
