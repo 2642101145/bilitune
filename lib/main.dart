@@ -72,6 +72,9 @@ Future<void> main() async {
           bootstrap.downloadSettings,
         ),
         playbackBootstrapProvider.overrideWithValue(bootstrap.playback),
+        playbackResumeBootstrapProvider.overrideWithValue(
+          bootstrap.playbackResume,
+        ),
         windowsHotkeyBootstrapProvider.overrideWithValue(bootstrap.hotkeys),
       ],
       child: const BiliTuneApp(),
@@ -84,7 +87,7 @@ Future<_BootstrapState> _loadBootstrapState({
 }) async {
   try {
     final store = AppLocalStore(SharedPreferencesAsync());
-    // 四项互不依赖，并行读取缩短冷启动；非 Windows 不读 Windows 热键。
+    // 各项互不依赖，并行读取缩短冷启动；非 Windows 不读 Windows 热键。
     final results = await Future.wait<Object?>(<Future<Object?>>[
       store.readPlaybackSettings(),
       store.readDownloadSettings(),
@@ -95,6 +98,7 @@ Future<_BootstrapState> _loadBootstrapState({
         Future<Object?>.value(const <Map<String, dynamic>>[]),
       store.readThemeMode(),
       store.readThemeAccent(),
+      store.readPlaybackResume(),
     ]);
     final playbackSettingsRaw = results[0] as Map<String, dynamic>?;
     final downloadSettingsRaw = results[1] as Map<String, dynamic>?;
@@ -102,6 +106,7 @@ Future<_BootstrapState> _loadBootstrapState({
     final hotkeysRaw = results[3] as List<Map<String, dynamic>>;
     final themeModeRaw = results[4] as String?;
     final themeAccentRaw = results[5] as String?;
+    final playbackResumeRaw = results[6] as Map<String, dynamic>?;
     return _BootstrapState(
       playbackSettings: playbackSettingsRaw == null
           ? PlaybackSettings(lowPerformanceMode: defaultLowPerformance)
@@ -113,6 +118,7 @@ Future<_BootstrapState> _loadBootstrapState({
           ? null
           : DownloadSettings.fromJson(downloadSettingsRaw),
       playback: playbackRaw == null ? null : PlaybackState.fromJson(playbackRaw),
+      playbackResume: PlaybackResume.fromJson(playbackResumeRaw),
       hotkeys: _decodeWindowsHotkeys(hotkeysRaw),
       themeMode: decodeThemeMode(themeModeRaw),
       themeAccent: decodeThemeAccent(themeAccentRaw),
@@ -147,6 +153,7 @@ class _BootstrapState {
     this.playbackSettings,
     this.downloadSettings,
     this.playback,
+    this.playbackResume,
     this.hotkeys = const <WindowsHotkeyBinding>[],
     this.themeMode = ThemeMode.system,
     this.themeAccent = ThemeAccent.bilibili,
@@ -155,6 +162,7 @@ class _BootstrapState {
   final PlaybackSettings? playbackSettings;
   final DownloadSettings? downloadSettings;
   final PlaybackState? playback;
+  final PlaybackResume? playbackResume;
   final List<WindowsHotkeyBinding> hotkeys;
   final ThemeMode themeMode;
   final ThemeAccent themeAccent;

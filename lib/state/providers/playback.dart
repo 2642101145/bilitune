@@ -288,6 +288,11 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   Duration? _lastPositionEmit;
   bool _handledBootstrap = false;
 
+  /// 断点播放锚点：只记上次那一首的恢复位置，独立于实时 position，
+  /// 避免 playTrack 清零进度时把断点一起抹掉。
+  PlaybackResume? _resumeAnchor;
+  Future<void> _resumeWriteChain = Future<void>.value();
+
   bool get _lowPerformanceMode =>
       ref.read(playbackSettingsProvider).lowPerformanceMode;
 
@@ -343,12 +348,23 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
 
     if (!_handledBootstrap) {
       _handledBootstrap = true;
-      unawaited(Future<void>.microtask(() => _syncSystemMediaNow(initial)));
-      if (initial.isPlaying && initial.track != null) {
-        unawaited(Future<void>.microtask(() => _resumePlaybackState(initial)));
-      }
+      _resumeAnchor = ref.read(playbackResumeBootstrapProvider);
+      // 断点播放：重启后停在暂停态，等用户点播放时从 _resumeAnchor 续播，
+      // 不自动开播，也不让自动播放把磁盘上的断点覆盖成 0。
+      final pausedInitial = initial.isPlaying
+          ? initial.copyWith(isPlaying: false, isBuffering: false)
+          : initial;
+      unawaited(
+        Future<void>.microtask(() async {
+          _syncSystemMediaNow(pausedInitial);
+          if (initial.isPlaying) {
+            await _persistPlaybackStateNow(pausedInitial);
+          }
+        }),
+      );
+      return pausedInitial;
     }
-    return initial;
+    return state;
   }
 
   void _persistPlaybackStateThrottled(
@@ -411,6 +427,34 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
           .read(appLocalStoreProvider)
           .savePlaybackState(playback.toJson());
     } catch (_) {}
+    _captureResumeAnchor(playback);
+  }
+
+  Future<void> _writeResumeAnchor(PlaybackResume? anchor) {
+    if (_skipNetworkBootstrap) return Future<void>.value();
+    final task = _resumeWriteChain.then((_) async {
+      try {
+        final store = ref.read(appLocalStoreProvider);
+        if (anchor == null) {
+          await store.clearPlaybackResume();
+        } else {
+          await store.savePlaybackResume(anchor.toJson());
+        }
+      } catch (_) {}
+    });
+    _resumeWriteChain = task;
+    return task;
+  }
+
+  void _captureResumeAnchor(PlaybackState playback) {
+    final track = playback.track;
+    final position = playback.position;
+    if (track == null || position <= Duration.zero || playback.source == null) {
+      return;
+    }
+    final anchor = PlaybackResume(trackId: track.id, position: position);
+    _resumeAnchor = anchor;
+    unawaited(_writeResumeAnchor(anchor));
   }
 
   Future<void> saveNow() {
@@ -469,6 +513,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       }),
       player.stream.playing.listen((playing) {
         if (state.source != null) {
+          if (!playing) _captureResumeAnchor(state);
           state = state.copyWith(isPlaying: playing);
         }
         RuntimeDiagnostics.instance.event(
@@ -604,8 +649,9 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   /// 只有最新一次切歌能真正改变 mpv 正在播放的流。
   Future<BiliPlaybackSource> _openPlaybackSource(
     BiliPlaybackSource source,
-    int generation,
-  ) async {
+    int generation, {
+    Duration? startAt,
+  }) async {
     final previous = _sourceOpenChain;
     BiliPlaybackSource? result;
     Object? openError;
@@ -615,7 +661,11 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
         return;
       }
       try {
-        result = await _doOpenPlaybackSource(source, generation);
+        result = await _doOpenPlaybackSource(
+          source,
+          generation,
+          startAt: startAt,
+        );
       } catch (error) {
         openError = error;
       }
@@ -628,8 +678,9 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
 
   Future<BiliPlaybackSource> _doOpenPlaybackSource(
     BiliPlaybackSource source,
-    int generation,
-  ) async {
+    int generation, {
+    Duration? startAt,
+  }) async {
     final player = _ensurePlayer();
     await _playerConfiguration;
 
@@ -637,6 +688,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       source.url,
       ...source.backupUrls,
     ].where((url) => url.isNotEmpty).toSet();
+    final shouldResume = startAt != null && startAt > Duration.zero;
     Object? lastError;
     for (final url in urls) {
       if (generation != _playGeneration) return source;
@@ -651,9 +703,24 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
         if (generation != _playGeneration) return source;
         RuntimeDiagnostics.instance.event(
           'AUDIO',
-          'gen=$generation opened-url-len=${url.length}',
+          'gen=$generation opened-url-len=${url.length} resume=$shouldResume',
         );
         await _applyPlaybackSettings(ref.read(playbackSettingsProvider));
+        if (shouldResume) {
+          await player.seek(startAt);
+          // mpv 流就绪初期可能把 position 重置为 0，覆盖上面的 seek；
+          // duration 首次就绪时补一次 seek，只执行一次，不形成回调递归。
+          StreamSubscription<Duration>? guard;
+          guard = player.stream.duration.listen((duration) {
+            if (duration <= Duration.zero) return;
+            guard?.cancel();
+            if (generation != _playGeneration) return;
+            if (player.state.position < startAt - const Duration(seconds: 3)) {
+              unawaited(player.seek(startAt));
+            }
+          });
+          _subscriptions.add(guard);
+        }
         return _sourceWithUrl(source, url);
       } catch (error) {
         lastError = error;
@@ -684,15 +751,22 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     Track track, {
     List<Track>? queue,
     Set<String>? failedTrackIds,
+    Duration? startAt,
   }) async {
     final generation = ++_playGeneration;
     final nextQueue = queue ?? state.queue;
     final failedIds = failedTrackIds ?? <String>{};
+    final resumeAt = startAt != null && startAt > Duration.zero ? startAt : null;
+    // 主动切到另一首且不是恢复断点：清掉上一首的断点。
+    if (resumeAt == null && state.track?.id != track.id) {
+      _resumeAnchor = null;
+      unawaited(_writeResumeAnchor(null));
+    }
     state = state.copyWith(
       track: track,
       queue: nextQueue.isEmpty ? <Track>[track] : nextQueue,
       source: null,
-      position: Duration.zero,
+      position: resumeAt ?? Duration.zero,
       bufferAhead: Duration.zero,
       isBuffering: true,
       bufferingPercentage: 0,
@@ -704,7 +778,8 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     RuntimeDiagnostics.instance.event(
       'PLAY',
       'gen=$generation id=${track.id} q=${state.queue.length} '
-      'shuffle=${state.shuffle} failed=${failedIds.length}',
+      'shuffle=${state.shuffle} failed=${failedIds.length} '
+      'resumeMs=${resumeAt?.inMilliseconds ?? 0}',
     );
     // 手动点播/恢复的曲目要从洗牌待播袋移除，避免一轮内出现两次。
     // 这是附带清理，绝不能中断播放主流程：异常一律吞掉。
@@ -760,7 +835,11 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
           'gen=$generation resolved=${source.url.length} '
           'backups=${source.backupUrls.length}',
         );
-        final openedSource = await _openPlaybackSource(source, generation);
+        final openedSource = await _openPlaybackSource(
+          source,
+          generation,
+          startAt: resumeAt,
+        );
         if (generation != _playGeneration) return;
         state = state.copyWith(
           source: openedSource,
@@ -805,6 +884,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   /// 无论当前是否在播放都暂停（睡眠定时到点用，避免 togglePlay 误恢复）。
   Future<void> pause() async {
     if (state.source != null) {
+      _captureResumeAnchor(state);
       if (state.isPlaying) await _ensurePlayer().pause();
       return;
     }
@@ -873,6 +953,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
 
   Future<void> seek(Duration position) async {
     state = state.copyWith(position: position);
+    _captureResumeAnchor(state);
     if (state.source != null) {
       await _ensurePlayer().seek(position);
     }
@@ -999,19 +1080,17 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   Future<void> _resumePlaybackState(PlaybackState snapshot) async {
     final track = snapshot.track;
     if (track == null) return;
-    final position = snapshot.position;
+    final resumeAt = resumePositionFor(_resumeAnchor, track.id) ??
+        (snapshot.position > Duration.zero ? snapshot.position : null);
     final volume = snapshot.volume;
     final shuffle = snapshot.shuffle;
     final repeat = snapshot.repeat;
     final liked = snapshot.liked;
     final queue = snapshot.queue.isEmpty ? <Track>[track] : snapshot.queue;
 
-    await playTrack(track, queue: queue);
+    await playTrack(track, queue: queue, startAt: resumeAt);
     await _applyPlaybackSettings(ref.read(playbackSettingsProvider));
     setVolume(volume);
-    if (position > Duration.zero) {
-      await seek(position);
-    }
     state = state.copyWith(shuffle: shuffle, repeat: repeat, liked: liked);
   }
 

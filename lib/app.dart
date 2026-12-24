@@ -22,7 +22,7 @@ class BiliTuneApp extends ConsumerStatefulWidget {
 }
 
 class _BiliTuneAppState extends ConsumerState<BiliTuneApp>
-    with WindowListener, TrayListener {
+    with WidgetsBindingObserver, WindowListener, TrayListener {
   bool _windowsControlsReady = false;
   _TrayMenuSnapshot? _lastTrayMenuSnapshot;
   PlaybackNotifier? _playbackNotifier;
@@ -31,6 +31,7 @@ class _BiliTuneAppState extends ConsumerState<BiliTuneApp>
   void initState() {
     super.initState();
     _playbackNotifier = ref.read(playbackProvider.notifier);
+    WidgetsBinding.instance.addObserver(this);
     if (Platform.isWindows) {
       windowManager.addListener(this);
       trayManager.addListener(this);
@@ -41,15 +42,26 @@ class _BiliTuneAppState extends ConsumerState<BiliTuneApp>
 
   @override
   void dispose() {
+    final playbackNotifier = _playbackNotifier;
+    if (playbackNotifier != null) {
+      unawaited(playbackNotifier.saveNow());
+    }
+    WidgetsBinding.instance.removeObserver(this);
     if (Platform.isWindows) {
-      final playbackNotifier = _playbackNotifier;
-      if (playbackNotifier != null) {
-        unawaited(playbackNotifier.saveNow());
-      }
       windowManager.removeListener(this);
       trayManager.removeListener(this);
     }
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
+    // 切后台 / 进程退出前落盘最新进度，避免 Android 被系统批量 kill 时丢断点。
+    if (lifecycle == AppLifecycleState.paused ||
+        lifecycle == AppLifecycleState.detached ||
+        lifecycle == AppLifecycleState.hidden) {
+      unawaited(_playbackNotifier?.saveNow());
+    }
   }
 
   @override

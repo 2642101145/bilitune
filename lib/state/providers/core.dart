@@ -115,6 +115,51 @@ const _biliPlaybackHeaders = <String, String>{
   'Referer': biliReferer,
   'Origin': 'https://www.bilibili.com',
 };
+/// 断点播放锚点：只记录上次那一首的曲目 ID 与恢复位置。
+@immutable
+class PlaybackResume {
+  const PlaybackResume({required this.trackId, required this.position});
+
+  final String trackId;
+  final Duration position;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'trackId': trackId,
+        'positionMs': position.inMilliseconds,
+      };
+
+  static PlaybackResume? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final trackId = raw['trackId']?.toString() ?? '';
+    final positionMs = (raw['positionMs'] as num?)?.toInt() ?? 0;
+    if (trackId.isEmpty || positionMs <= 0) return null;
+    return PlaybackResume(
+      trackId: trackId,
+      position: Duration(milliseconds: positionMs),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlaybackResume &&
+          other.trackId == trackId &&
+          other.position == position;
+
+  @override
+  int get hashCode => Object.hash(trackId, position);
+}
+
+/// 仅当断点锚点属于当前曲目且位置有效时返回恢复位置。
+Duration? resumePositionFor(PlaybackResume? anchor, String? trackId) {
+  if (anchor == null || trackId == null || anchor.trackId != trackId) {
+    return null;
+  }
+  return anchor.position > Duration.zero ? anchor.position : null;
+}
+
+final playbackResumeBootstrapProvider = Provider<PlaybackResume?>((ref) => null);
+
 const _playbackPersistInterval = Duration(seconds: 4);
 const _lowPerformancePlaybackPersistInterval = Duration(seconds: 30);
 const _systemMediaSyncInterval = Duration(seconds: 1);

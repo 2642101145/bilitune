@@ -944,4 +944,42 @@ void main() {
       }
     });
   });
+
+  group('Playback resume', () {
+    test('anchor round-trips through JSON and rejects invalid payloads', () {
+      const anchor = PlaybackResume(
+        trackId: 'audio-123',
+        position: Duration(seconds: 83, milliseconds: 250),
+      );
+      expect(PlaybackResume.fromJson(anchor.toJson()), anchor);
+
+      expect(PlaybackResume.fromJson(null), isNull);
+      expect(PlaybackResume.fromJson('broken'), isNull);
+      expect(PlaybackResume.fromJson(<String, dynamic>{'trackId': ''}), isNull);
+      expect(
+        PlaybackResume.fromJson(
+          <String, dynamic>{'trackId': 'audio-123', 'positionMs': 0},
+        ),
+        isNull,
+      );
+    });
+
+    test('resumePositionFor only applies to the saved track', () {
+      const anchor = PlaybackResume(
+        trackId: 'audio-123',
+        position: Duration(minutes: 2),
+      );
+      expect(resumePositionFor(anchor, 'audio-123'), const Duration(minutes: 2));
+      expect(resumePositionFor(anchor, 'audio-456'), isNull);
+      expect(resumePositionFor(anchor, null), isNull);
+      expect(resumePositionFor(null, 'audio-123'), isNull);
+      expect(
+        resumePositionFor(
+          const PlaybackResume(trackId: 'audio-123', position: Duration.zero),
+          'audio-123',
+        ),
+        isNull,
+      );
+    });
+  });
 }

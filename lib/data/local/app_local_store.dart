@@ -13,6 +13,7 @@ class AppLocalStore {
   static const _playbackSettingsKey = 'settings.playback';
   static const _downloadSettingsKey = 'settings.download';
   static const _playbackStateKey = 'playback.state';
+  static const _playbackResumeKey = 'playback.resume';
   static const _playbackHistoryKey = 'playback.history';
   static const _searchHistoryKey = 'search.history';
   static const _downloadTasksKey = 'downloads.tasks';
@@ -98,6 +99,26 @@ class AppLocalStore {
 
   Future<void> savePlaybackState(Map<String, dynamic> value) =>
       _prefs.setString(_playbackStateKey, jsonEncode(value));
+
+  /// 断点播放锚点：只记录上次那一首的曲目 ID 与恢复位置。
+  Future<Map<String, dynamic>?> readPlaybackResume() async {
+    final raw = await _prefs.getString(_playbackResumeKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return Map<String, dynamic>.from(decoded);
+      }
+    } catch (_) {
+      await _prefs.remove(_playbackResumeKey);
+    }
+    return null;
+  }
+
+  Future<void> savePlaybackResume(Map<String, dynamic> value) =>
+      _prefs.setString(_playbackResumeKey, jsonEncode(value));
+
+  Future<void> clearPlaybackResume() => _prefs.remove(_playbackResumeKey);
 
   Future<List<Track>> readPlaybackHistory() async {
     final raw = await _prefs.getString(_playbackHistoryKey);
