@@ -38,4 +38,5 @@ part 'providers/auth.dart';
 part 'providers/search_discover.dart';
 part 'providers/library.dart';
 part 'providers/downloads.dart';
+part 'providers/audio_cache.dart';
 part 'providers/playback.dart';

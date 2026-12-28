@@ -54,7 +54,11 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
           tracks: featuredTracks,
           currentIndex: heroIndex,
           onSelected: (index) => setState(() => _heroIndex = index),
-          onPlay: (track) => playback.playTrack(track, queue: featuredTracks),
+          onPlay: (track) => playback.playTrack(
+            track,
+            queue: featuredTracks,
+            fromPlaylist: false,
+          ),
         ),
         const SizedBox(height: AppSpacing.s8),
         if (discover.isLoading) ...[
@@ -103,6 +107,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       playback.playTrack(
         MockData.tracks[item.gradientSeed % MockData.tracks.length],
         queue: MockData.tracks,
+        fromPlaylist: false,
       );
       return;
     }
@@ -124,7 +129,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
           ? null
           : Uri.parse('https://www.bilibili.com/video/${item.bvid}'),
     );
-    playback.playTrack(track, queue: [track]);
+    playback.playTrack(track, queue: [track], fromPlaylist: false);
   }
 }
 

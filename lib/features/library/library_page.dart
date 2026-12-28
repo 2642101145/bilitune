@@ -78,13 +78,17 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       isCurrentTrackPlaying: playback.isPlaying,
       downloadedKeys: downloadedKeys,
       onSearchChanged: _scheduleTrackSearch,
-      onPlayTrack: (track) =>
-          playbackNotifier.playTrack(track, queue: selectedTracks),
+      onPlayTrack: (track) => playbackNotifier.playTrack(
+        track,
+        queue: selectedTracks,
+        fromPlaylist: selected.kind == PlaylistKind.folder,
+      ),
       onPlayAll: selectedTracks.isEmpty
           ? null
           : () => playbackNotifier.playTrack(
               selectedTracks.first,
               queue: selectedTracks,
+              fromPlaylist: selected.kind == PlaylistKind.folder,
             ),
       onRemoveTrack: selected.kind == PlaylistKind.folder
           ? (track) => libraryNotifier.removeTrackFromFavoriteFolder(

@@ -343,6 +343,10 @@ class LibraryNotifier extends Notifier<LibraryState> {
       await ref
           .read(biliMusicRepositoryProvider)
           .removeTrackFromFavoriteFolder(track: track, mediaId: mediaId);
+      // 取消收藏后，该曲的长期缓存降级为 30 天临时缓存，文件继续可用。
+      unawaited(
+        ref.read(audioCacheProvider.notifier).demoteToTemporary(track),
+      );
       if (state.selectedFolderId == mediaId) {
         final tracks = await ref
             .read(biliMusicRepositoryProvider)

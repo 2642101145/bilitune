@@ -351,7 +351,10 @@ Future<int> _directorySizeBytes(Directory directory) async {
   return total;
 }
 
-Future<void> _deleteDirectoryContents(Directory directory) async {
+Future<void> _deleteDirectoryContents(
+  Directory directory, {
+  Set<String> keepTopLevelDirs = const <String>{},
+}) async {
   if (!await directory.exists()) return;
   final deadline = DateTime.now().add(const Duration(seconds: 20));
   final entries = <FileSystemEntity>[];
@@ -363,10 +366,18 @@ Future<void> _deleteDirectoryContents(Directory directory) async {
     }
 
     final current = pending.removeLast();
+    final isRoot = current.path == directory.path;
     await for (final entity
         in current
             .list(followLinks: false)
             .timeout(const Duration(seconds: 3))) {
+      if (isRoot &&
+          entity is Directory &&
+          keepTopLevelDirs.contains(
+            entity.path.split(Platform.pathSeparator).last,
+          )) {
+        continue;
+      }
       entries.add(entity);
       if (entity is Directory) pending.add(entity);
     }
@@ -698,8 +709,13 @@ class CacheNotifier extends Notifier<CacheState> {
   Future<void> clear() async {
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
+      // 只清 30 天临时音频缓存，保留歌单长期缓存。
+      await ref.read(audioCacheProvider.notifier).clearTemporary();
       final directory = await _managedCacheDirectory();
-      await _deleteDirectoryContents(directory);
+      await _deleteDirectoryContents(
+        directory,
+        keepTopLevelDirs: const <String>{_audioCacheDirName},
+      );
       await ref.read(appLocalStoreProvider).clearMediaCaches();
       await refresh();
     } catch (error) {

@@ -21,6 +21,7 @@ class AppLocalStore {
   static const _hiddenFolderIdsKey = 'library.hidden_folder_ids';
   static const _lyricsCacheKey = 'cache.lyrics.v1';
   static const _folderTracksCacheKey = 'cache.folder_tracks.v1';
+  static const _audioCacheKey = 'cache.audio.v1';
   static const _mirrorConfigKey = 'cache.mirror_config.v1';
   static const _lyricsCacheMaxEntries = 48;
   static const _folderTracksCacheMaxEntries = 6;
@@ -337,6 +338,15 @@ class AppLocalStore {
       await _prefs.setString(_folderTracksCacheKey, jsonEncode(map));
     } catch (_) {}
   }
+
+  /// 音频文件缓存索引：key 为 downloadTrackKey，value 为 AudioCacheEntry JSON。
+  Future<Map<String, dynamic>> readAudioCache() async {
+    final map = await _readJsonMap(_audioCacheKey);
+    return map.map((key, value) => MapEntry(key, value));
+  }
+
+  Future<void> saveAudioCache(Map<String, dynamic> entries) =>
+      _prefs.setString(_audioCacheKey, jsonEncode(entries));
 
   Future<void> clearMediaCaches() async {
     try {

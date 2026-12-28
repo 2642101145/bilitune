@@ -216,8 +216,50 @@ class GithubUpdateService {
 
   static const _repositoryApiBase = GithubRepositoryConfig.apiBase;
   static const _updatesFolderName = 'BiliTune';
+  static const _publicAndroidDownloadDir = '/storage/emulated/0/Download/BiliTune';
 
   final Dio _dio;
+
+  /// 更新包落盘目录：Android 优先公开 Download/BiliTune（文件管理器可直接找到
+  /// APK 手动安装，绕开部分车机/ROM 安装权限跳转失效）；不可写时依次回退到
+  /// 外部私有目录与应用内部 cache 目录。
+  Future<Directory> _updateDirectory() async {
+    if (Platform.isAndroid) {
+      File? probe;
+      try {
+        final publicDownload = Directory(_publicAndroidDownloadDir);
+        if (!await publicDownload.exists()) {
+          await publicDownload.create(recursive: true);
+        }
+        probe = File(_joinPath(publicDownload.path, '.bilitune_probe'));
+        await probe.writeAsString('ok');
+        await probe.delete();
+        return publicDownload;
+      } catch (_) {
+        try {
+          await probe?.delete();
+        } catch (_) {}
+      }
+      try {
+        final external = await getExternalStorageDirectory();
+        if (external != null) {
+          final dir = Directory(_joinPath(external.path, _updatesFolderName));
+          if (!await dir.exists()) await dir.create(recursive: true);
+          return dir;
+        }
+      } catch (_) {}
+    }
+
+    Directory base;
+    try {
+      base = await getTemporaryDirectory();
+    } catch (_) {
+      base = await getApplicationDocumentsDirectory();
+    }
+    final directory = Directory(_joinPath(base.path, _updatesFolderName));
+    if (!await directory.exists()) await directory.create(recursive: true);
+    return directory;
+  }
 
   Future<String> fetchLatestVersionTag() async {
     final response = await _dio.getUri(
@@ -348,16 +390,7 @@ class GithubUpdateService {
     void Function(int received, int total, String sourceLabel)? onProgress,
     CancelToken? cancelToken,
   }) async {
-    Directory base;
-    try {
-      base = await getTemporaryDirectory();
-    } catch (_) {
-      base = await getApplicationDocumentsDirectory();
-    }
-    final directory = Directory(_joinPath(base.path, _updatesFolderName));
-    if (!await directory.exists()) {
-      await directory.create(recursive: true);
-    }
+    final directory = await _updateDirectory();
 
     Object? lastError;
     for (final source in config.sources) {
@@ -408,19 +441,7 @@ class GithubUpdateService {
     void Function(int received, int total)? onProgress,
     CancelToken? cancelToken,
   }) async {
-    Directory base;
-    try {
-      base = await getTemporaryDirectory();
-    } catch (_) {
-      base = await getApplicationDocumentsDirectory();
-    }
-
-    final directory = Directory(
-      _joinPath(base.path, _updatesFolderName),
-    );
-    if (!await directory.exists()) {
-      await directory.create(recursive: true);
-    }
+    final directory = await _updateDirectory();
 
     final file = File(_joinPath(directory.path, asset.name));
     if (await file.exists()) {

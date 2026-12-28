@@ -982,4 +982,96 @@ void main() {
       );
     });
   });
+
+  group('Audio cache', () {
+    test('entry round-trips through JSON and rejects invalid payloads', () {
+      final savedAt = DateTime(2026, 12, 26, 8, 0);
+      final entry = AudioCacheEntry(
+        trackKey: 'audio:12345',
+        path: '/cache/audio/song.m4a',
+        size: 4096,
+        savedAt: savedAt,
+        permanent: true,
+        qualityName: 'high',
+      );
+      final encoded = entry.toJson();
+      final decoded = AudioCacheEntry.fromJson(encoded);
+      expect(decoded, isNotNull);
+      expect(decoded!.trackKey, 'audio:12345');
+      expect(decoded.path, '/cache/audio/song.m4a');
+      expect(decoded.size, 4096);
+      expect(decoded.savedAt, savedAt);
+      expect(decoded.permanent, isTrue);
+      expect(decoded.qualityName, 'high');
+
+      expect(AudioCacheEntry.fromJson(null), isNull);
+      expect(
+        AudioCacheEntry.fromJson(<String, dynamic>{'trackKey': 'audio:1'}),
+        isNull,
+      );
+    });
+
+    test('temporary cache expires after 30 days while playlist cache never expires', () {
+      final savedAt = DateTime(2026, 12, 26, 8, 0);
+      final temporary = AudioCacheEntry(
+        trackKey: 'audio:1',
+        path: '/cache/a.m4a',
+        size: 100,
+        savedAt: savedAt,
+        permanent: false,
+      );
+      final permanent = temporary.copyWith(permanent: true);
+
+      expect(temporary.isExpiredAt(savedAt.add(audioCacheTtl)), isFalse);
+      expect(
+        temporary.isExpiredAt(savedAt.add(audioCacheTtl).add(const Duration(milliseconds: 1))),
+        isTrue,
+      );
+      expect(permanent.expiresAt, isNull);
+      expect(
+        permanent.isExpiredAt(savedAt.add(const Duration(days: 3650))),
+        isFalse,
+      );
+    });
+
+    test('quality mismatch invalidates cached audio and state sums bytes', () {
+      final entry = AudioCacheEntry(
+        trackKey: 'video:BV1:cid1',
+        path: '/cache/b.m4a',
+        size: 2048,
+        savedAt: DateTime(2026, 12, 26),
+        permanent: false,
+        qualityName: 'high',
+      );
+      expect(entry.matchesQuality('high'), isTrue);
+      expect(entry.matchesQuality('lossless'), isFalse);
+      expect(entry.matchesQuality(null), isTrue);
+      expect(AudioCacheState(entries: {'video:BV1:cid1': entry}).totalBytes, 2048);
+    });
+
+    test('unfavoriting demotes playlist cache back to a 30-day temporary cache', () {
+      final savedAt = DateTime(2026, 1, 1);
+      final removedAt = DateTime(2026, 12, 26);
+      final permanent = AudioCacheEntry(
+        trackKey: 'audio:999',
+        path: '/cache/c.m4a',
+        size: 1024,
+        savedAt: savedAt,
+        permanent: true,
+        qualityName: 'high',
+      );
+      final temporary = permanent.asTemporary(removedAt);
+      expect(temporary.permanent, isFalse);
+      expect(temporary.path, permanent.path);
+      expect(temporary.savedAt, removedAt);
+      expect(temporary.isExpiredAt(removedAt.add(const Duration(days: 29))), isFalse);
+      expect(temporary.isExpiredAt(removedAt.add(audioCacheTtl)), isFalse);
+      expect(
+        temporary.isExpiredAt(
+          removedAt.add(audioCacheTtl).add(const Duration(milliseconds: 1)),
+        ),
+        isTrue,
+      );
+    });
+  });
 }

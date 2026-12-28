@@ -163,7 +163,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 return key != null && downloadedKeys.contains(key);
               }(),
               onLike: () => showAddToFavoriteDialog(context, displayItems[i]),
-              onTap: () => play.playTrack(displayItems[i], queue: displayItems),
+              onTap: () => play.playTrack(
+                displayItems[i],
+                queue: displayItems,
+                fromPlaylist: false,
+              ),
             ),
           if (state.hasMore || state.isLoadingMore) ...[
             const SizedBox(height: AppSpacing.s4),

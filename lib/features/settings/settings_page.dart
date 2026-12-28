@@ -847,9 +847,12 @@ Future<void> _startBackgroundDownload(
 
   final state = ref.read(appUpdateProvider);
   if (state.downloadedPath != null) {
+    final inPublicDownload =
+        state.downloadedPath!.contains('/Download/BiliTune/');
     showAppToast(
       context,
-      message: '${result.latestRelease.tagName} 已下载完成，点「检查更新」安装',
+      message: '${result.latestRelease.tagName} 已下载完成'
+          '${inPublicDownload ? '（Download/BiliTune）' : ''}，点「检查更新」安装',
       icon: Icons.download_done_rounded,
       accentColor: context.colors.success,
       duration: const Duration(seconds: 5),
@@ -1149,7 +1152,7 @@ Future<bool?> _confirmClearCache(BuildContext context, CacheState cacheState) {
           style: AppTypography.titleM.copyWith(color: colors.textPrimary),
         ),
         content: Text(
-          '将清理播放器磁盘缓存，当前占用 ${cacheState.label}。',
+          '将清理临时缓存，保留歌单长期缓存；当前占用 ${cacheState.label}。',
           style: AppTypography.body.copyWith(color: colors.textSecondary),
         ),
         actions: [

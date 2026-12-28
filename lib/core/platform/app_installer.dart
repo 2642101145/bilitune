@@ -16,6 +16,16 @@ class AppInstaller {
     }
   }
 
+  /// Android 9 及以下写入公开 Download 目录需要存储权限；10+ 无需权限直接返回 true。
+  static Future<bool> ensureExternalDownloadAccess() async {
+    if (!Platform.isAndroid) return true;
+    try {
+      return await _channel.invokeMethod<bool>('ensureDownloadAccess') ?? true;
+    } on MissingPluginException {
+      return true;
+    }
+  }
+
   static Future<void> openInstallSettings() async {
     if (!Platform.isAndroid) return;
     try {

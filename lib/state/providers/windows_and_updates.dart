@@ -308,6 +308,9 @@ class AppUpdateNotifier extends Notifier<AppUpdateState> {
       return;
     }
 
+    // Android 9 及以下写公开 Download 目录需要存储权限；拒绝则自动回退私有目录。
+    await AppInstaller.ensureExternalDownloadAccess();
+
     _downloadCancelToken?.cancel();
     final cancelToken = CancelToken();
     _downloadCancelToken = cancelToken;

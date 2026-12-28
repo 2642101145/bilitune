@@ -117,6 +117,7 @@ class DownloadsPage extends ConsumerWidget {
               onPlay: () => playbackNotifier.playTrack(
                 downloadedTracks[i],
                 queue: downloadedTracks,
+                fromPlaylist: false,
               ),
               onOpenFolder: () =>
                   _openInFolder(context, completedTasks[i].savePath),

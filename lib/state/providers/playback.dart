@@ -293,6 +293,9 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   PlaybackResume? _resumeAnchor;
   Future<void> _resumeWriteChain = Future<void>.value();
 
+  /// 当前播放队列是否来自用户歌单（决定自动缓存是否长期保留）。
+  bool _queueFromPlaylist = false;
+
   bool get _lowPerformanceMode =>
       ref.read(playbackSettingsProvider).lowPerformanceMode;
 
@@ -752,7 +755,12 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     List<Track>? queue,
     Set<String>? failedTrackIds,
     Duration? startAt,
+    bool? fromPlaylist,
   }) async {
+    _queueFromPlaylist = fromPlaylist ?? _queueFromPlaylist;
+    // 切歌取消上一首未完成的后台缓存下载，避免快速切歌浪费流量。
+    final cacheNotifier = ref.read(audioCacheProvider.notifier);
+    cacheNotifier.cancelExcept(downloadTrackKey(track));
     final generation = ++_playGeneration;
     final nextQueue = queue ?? state.queue;
     final failedIds = failedTrackIds ?? <String>{};
@@ -805,6 +813,8 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
         if (state.track?.id != track.id || !state.isPlaying) return;
       }
       try {
+        final settings = ref.read(playbackSettingsProvider);
+        final cacheNotifier = ref.read(audioCacheProvider.notifier);
         final downloaded = findCompletedDownload(
           ref.read(downloadQueueProvider),
           track,
@@ -821,10 +831,16 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
             );
           }
         }
+        // 优先级：已完成下载 > 未过期音频缓存 > 网络。
+        localFilePath ??= await cacheNotifier.cachedPathFor(
+          track,
+          qualityName: settings.audioQuality.name,
+        );
+        if (generation != _playGeneration) return;
         final source = await ref.read(biliMusicRepositoryProvider)
             .resolvePlaybackSource(
               track,
-              quality: ref.read(playbackSettingsProvider).audioQuality,
+              quality: settings.audioQuality,
               localFilePath: localFilePath,
             );
         // 解析期间又切了歌：旧请求的 URL 绝不能再去 open，
@@ -833,8 +849,19 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
         RuntimeDiagnostics.instance.event(
           'PLAY',
           'gen=$generation resolved=${source.url.length} '
-          'backups=${source.backupUrls.length}',
+          'backups=${source.backupUrls.length} cached=${localFilePath != null}',
         );
+        // 走网络时后台落盘完整音频：歌单歌曲长期保留，临时听歌 30 天。
+        if (localFilePath == null && source.url.startsWith('http')) {
+          unawaited(
+            cacheNotifier.cacheSource(
+              track,
+              source,
+              permanent: _queueFromPlaylist || cacheNotifier.isPermanent(track),
+              qualityName: settings.audioQuality.name,
+            ),
+          );
+        }
         final openedSource = await _openPlaybackSource(
           source,
           generation,
@@ -1045,7 +1072,12 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
               'failed=${failed.length}',
             );
             unawaited(
-              playTrack(alternative, queue: queue, failedTrackIds: failed),
+              playTrack(
+                alternative,
+                queue: queue,
+                failedTrackIds: failed,
+                fromPlaylist: _queueFromPlaylist,
+              ),
             );
             return;
           }
@@ -1058,7 +1090,14 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       );
       return;
     }
-    unawaited(playTrack(candidate, queue: queue, failedTrackIds: failed));
+    unawaited(
+      playTrack(
+        candidate,
+        queue: queue,
+        failedTrackIds: failed,
+        fromPlaylist: _queueFromPlaylist,
+      ),
+    );
   }
 
   void previous() {
@@ -1066,7 +1105,13 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     if (queue.isEmpty) return;
     final currentIndex = queue.indexWhere((item) => item.id == state.track?.id);
     if (currentIndex < 0) {
-      unawaited(playTrack(queue.first, queue: queue));
+      unawaited(
+        playTrack(
+          queue.first,
+          queue: queue,
+          fromPlaylist: _queueFromPlaylist,
+        ),
+      );
       return;
     }
     if (state.position > const Duration(seconds: 3)) {
@@ -1074,7 +1119,13 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       return;
     }
     final previousIndex = (currentIndex - 1 + queue.length) % queue.length;
-    unawaited(playTrack(queue[previousIndex], queue: queue));
+    unawaited(
+      playTrack(
+        queue[previousIndex],
+        queue: queue,
+        fromPlaylist: _queueFromPlaylist,
+      ),
+    );
   }
 
   Future<void> _resumePlaybackState(PlaybackState snapshot) async {
@@ -1088,7 +1139,12 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     final liked = snapshot.liked;
     final queue = snapshot.queue.isEmpty ? <Track>[track] : snapshot.queue;
 
-    await playTrack(track, queue: queue, startAt: resumeAt);
+    await playTrack(
+      track,
+      queue: queue,
+      startAt: resumeAt,
+      fromPlaylist: _queueFromPlaylist,
+    );
     await _applyPlaybackSettings(ref.read(playbackSettingsProvider));
     setVolume(volume);
     state = state.copyWith(shuffle: shuffle, repeat: repeat, liked: liked);

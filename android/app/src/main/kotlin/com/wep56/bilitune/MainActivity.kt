@@ -33,6 +33,7 @@ class MainActivity : AudioServiceActivity() {
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "canInstallApk" -> result.success(canInstallApk())
+                "ensureDownloadAccess" -> result.success(ensureDownloadAccess())
                 "openInstallSettings" -> {
                     openInstallSettings()
                     result.success(true)
@@ -78,6 +79,18 @@ class MainActivity : AudioServiceActivity() {
     private fun canInstallApk(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
         return packageManager.canRequestPackageInstalls()
+    }
+
+    // Android 10+ 写入 Download/ 无需存储权限；更低版本（如 M3X 的 7.1）需要动态申请。
+    private fun ensureDownloadAccess(): Boolean {
+        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.P) return true
+        if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return true
+        }
+        requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 3302)
+        return false
     }
 
     private fun openInstallSettings() {

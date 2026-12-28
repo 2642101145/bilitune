@@ -244,10 +244,36 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
     _cancelTokens[id] = token;
 
     try {
+      final settings = ref.read(playbackSettingsProvider);
+      // 缓存命中直接转换：复制文件到下载目录，不重新请求网络。
+      final cachedPath = await ref.read(audioCacheProvider.notifier).cachedPathFor(
+            _trackFromTask(task),
+            qualityName: settings.audioQuality.name,
+          );
+      if (cachedPath != null &&
+          cachedPath.isNotEmpty &&
+          File(cachedPath).existsSync()) {
+        final directory = await _downloadDirectory();
+        final fileName = cachedPath.split(Platform.pathSeparator).last;
+        final savePath = task.savePath ?? _joinPath(directory.path, fileName);
+        await File(cachedPath).copy(savePath);
+        final bytes = await File(savePath).length();
+        await _updateTask(
+          id,
+          (task) => task.copyWith(
+            savePath: savePath,
+            status: DownloadTaskStatus.completed,
+            downloadedBytes: bytes,
+            totalBytes: bytes,
+            errorMessage: null,
+          ),
+        );
+        return;
+      }
       final source = await ref.read(biliMusicRepositoryProvider)
           .resolvePlaybackSource(
             _trackFromTask(task),
-            quality: ref.read(playbackSettingsProvider).audioQuality,
+            quality: settings.audioQuality,
           );
       final directory = await _downloadDirectory();
       final savePath =
