@@ -19,8 +19,11 @@ class TrackRow extends StatefulWidget {
     this.isPlaying = false,
     this.liked = false,
     this.downloaded = false,
+    this.selectionMode = false,
+    this.selected = false,
     this.onTap,
     this.onLike,
+    this.onSelectionChanged,
   });
 
   final int index;
@@ -29,8 +32,11 @@ class TrackRow extends StatefulWidget {
   final bool isPlaying;
   final bool liked;
   final bool downloaded;
+  final bool selectionMode;
+  final bool selected;
   final VoidCallback? onTap;
   final VoidCallback? onLike;
+  final VoidCallback? onSelectionChanged;
 
   @override
   State<TrackRow> createState() => _TrackRowState();
@@ -49,7 +55,9 @@ class _TrackRowState extends State<TrackRow> {
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
       child: GestureDetector(
-        onTap: widget.onTap,
+        onTap: widget.selectionMode
+            ? widget.onSelectionChanged
+            : widget.onTap,
         child: AnimatedContainer(
           duration: AppDuration.fast,
           padding: const EdgeInsets.symmetric(
@@ -57,29 +65,41 @@ class _TrackRowState extends State<TrackRow> {
             vertical: AppSpacing.s2,
           ),
           decoration: BoxDecoration(
-            color: _hover ? colors.bgHighlight : Colors.transparent,
+            color: widget.selectionMode && widget.selected
+                ? colors.brand.withValues(alpha: 0.14)
+                : (_hover ? colors.bgHighlight : Colors.transparent),
             borderRadius: AppRadius.smAll,
           ),
           child: Row(
             children: [
-              // Index / play glyph
+              // Index / play glyph / selection checkbox
               SizedBox(
                 width: 28,
                 child: Center(
-                  child: _hover || widget.isCurrent
+                  child: widget.selectionMode
                       ? Icon(
-                          widget.isPlaying
-                              ? Icons.volume_up_rounded
-                              : Icons.play_arrow_rounded,
-                          size: 18,
-                          color: titleColor,
+                          widget.selected
+                              ? Icons.check_box_rounded
+                              : Icons.check_box_outline_blank_rounded,
+                          size: 20,
+                          color: widget.selected
+                              ? colors.brand
+                              : colors.textTertiary,
                         )
-                      : Text(
-                          '${widget.index + 1}',
-                          style: AppTypography.body.copyWith(
-                            color: colors.textTertiary,
-                          ),
-                        ),
+                      : (_hover || widget.isCurrent
+                          ? Icon(
+                              widget.isPlaying
+                                  ? Icons.volume_up_rounded
+                                  : Icons.play_arrow_rounded,
+                              size: 18,
+                              color: titleColor,
+                            )
+                          : Text(
+                              '${widget.index + 1}',
+                              style: AppTypography.body.copyWith(
+                                color: colors.textTertiary,
+                              ),
+                            )),
                 ),
               ),
               const SizedBox(width: AppSpacing.s3),
@@ -149,7 +169,7 @@ class _TrackRowState extends State<TrackRow> {
               // Like (on hover)
               SizedBox(
                 width: 28,
-                child: (_hover || widget.liked)
+                child: (!widget.selectionMode && (_hover || widget.liked))
                     ? IconButton(
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(),

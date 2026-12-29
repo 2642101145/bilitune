@@ -6,6 +6,7 @@ import 'package:bilitune/core/theme/app_colors.dart';
 import 'package:bilitune/core/theme/app_theme.dart';
 import 'package:bilitune/core/utils/shuffle_queue.dart';
 import 'package:bilitune/core/platform/single_instance.dart';
+import 'package:bilitune/core/network/bili_api_endpoints.dart';
 import 'package:bilitune/core/network/bili_cookie_store.dart';
 import 'package:bilitune/core/network/bili_wbi_signer.dart';
 import 'package:bilitune/data/local/app_local_store.dart';
@@ -1071,6 +1072,180 @@ void main() {
           removedAt.add(audioCacheTtl).add(const Duration(milliseconds: 1)),
         ),
         isTrue,
+      );
+    });
+  });
+
+  group('歌单批量管理', () {
+    test('formats mixed video/audio favorite resource identities', () {
+      expect(
+        formatFavoriteResources(const <FavoriteResourceRef>[
+          (id: 123, type: 2),
+          (id: 456, type: 12),
+        ]),
+        '123:2,456:12',
+      );
+      expect(formatFavoriteResources(const <FavoriteResourceRef>[]), '');
+    });
+
+    test('move/copy endpoints point to B站 v3 resource endpoints', () {
+      expect(
+        BiliApiEndpoints.favoriteResourceMove.path,
+        '/x/v3/fav/resource/move',
+      );
+      expect(
+        BiliApiEndpoints.favoriteResourceCopy.path,
+        '/x/v3/fav/resource/copy',
+      );
+    });
+
+    test('batch move/copy/remove send csrf, mid, src/tar and typed resources in chunks', () async {
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      final cookieStore = BiliCookieStore(SharedPreferencesAsync());
+      await cookieStore.saveManualCookieHeader(
+        'SESSDATA=test; bili_jct=CSRF123; DedeUserID=777',
+      );
+      final calls = <({String path, Map<String, dynamic> form})>[];
+      final dio = Dio();
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            final raw = options.data;
+            calls.add((
+              path: options.uri.path,
+              form: raw is Map
+                  ? Map<String, dynamic>.from(raw)
+                  : <String, dynamic>{},
+            ));
+            handler.resolve(
+              Response<dynamic>(
+                requestOptions: options,
+                statusCode: 200,
+                data: <String, dynamic>{'code': 0, 'message': '0', 'data': 0},
+              ),
+            );
+          },
+        ),
+      );
+      final repo = BiliMusicRepository(
+        BiliApiService(dio, cookieStore, BiliWbiSigner(dio)),
+      );
+      final tracks = <Track>[
+        for (var i = 1; i <= 25; i++)
+          Track(
+            id: 'BV$i',
+            title: 't$i',
+            artist: 'a',
+            duration: Duration.zero,
+            type: ContentType.video,
+            gradientSeed: i,
+            aid: 1000 + i,
+            favoriteType: 24,
+          ),
+        Track(
+          id: 'au999',
+          title: 'audio',
+          artist: 'a',
+          duration: Duration.zero,
+          type: ContentType.audio,
+          gradientSeed: 1,
+          aid: 999,
+          audioId: 999,
+          favoriteType: 12,
+        ),
+      ];
+
+      expect(
+        await repo.moveTracksBetweenFavoriteFolders(
+          tracks: tracks,
+          mid: 777,
+          srcMediaId: 11,
+          tarMediaId: 22,
+        ),
+        26,
+      );
+      expect(calls.length, 2);
+      expect(calls.first.path, '/x/v3/fav/resource/move');
+      expect(calls.first.form['csrf'], 'CSRF123');
+      expect(calls.first.form['mid'], 777);
+      expect(calls.first.form['src_media_id'], 11);
+      expect(calls.first.form['tar_media_id'], 22);
+      expect(calls.first.form['platform'], 'web');
+      expect((calls.first.form['resources'] as String).split(',').length, 20);
+      expect(
+        calls.last.form['resources'],
+        '1021:24,1022:24,1023:24,1024:24,1025:24,999:12',
+      );
+
+      calls.clear();
+      expect(
+        await repo.copyTracksBetweenFavoriteFolders(
+          tracks: tracks.take(2).toList(),
+          mid: 777,
+          srcMediaId: 11,
+          tarMediaId: 33,
+        ),
+        2,
+      );
+      expect(calls.single.path, '/x/v3/fav/resource/copy');
+      expect(calls.single.form['tar_media_id'], 33);
+      expect(calls.single.form['resources'], '1001:24,1002:24');
+
+      calls.clear();
+      expect(
+        await repo.removeTracksFromFavoriteFolder(
+          tracks: <Track>[tracks.last],
+          mediaId: 11,
+        ),
+        1,
+      );
+      expect(calls.single.path, '/x/v3/fav/resource/batch-del');
+      expect(calls.single.form['resources'], '999:12');
+    });
+
+    test('favorite folder tracks keep raw resource type and survive JSON cache', () async {
+      final dio = Dio();
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            handler.resolve(
+              Response<dynamic>(
+                requestOptions: options,
+                statusCode: 200,
+                data: <String, dynamic>{
+                  'code': 0,
+                  'data': <String, dynamic>{
+                    'medias': <dynamic>[
+                      <String, dynamic>{
+                        'id': 826723,
+                        'type': 24,
+                        'bvid': 'BV1AM4m1U7sw',
+                        'title': '宝宝巴士儿歌3D版',
+                        'duration': 179,
+                        'upper': <String, dynamic>{'name': '宝宝巴士'},
+                      },
+                    ],
+                    'has_more': false,
+                    'page_info': <String, dynamic>{'total': 1},
+                  },
+                },
+              ),
+            );
+          },
+        ),
+      );
+      final repo = BiliMusicRepository(
+        BiliApiService(dio, BiliCookieStore(SharedPreferencesAsync()),
+            BiliWbiSigner(dio)),
+      );
+      final tracks = await repo.favoriteFolderTracks(4916109080);
+      expect(tracks.single.favoriteType, 24);
+      expect(Track.fromJson(tracks.single.toJson()).favoriteType, 24);
+      expect(tracks.single.copyWith(favoriteType: null).favoriteType, isNull);
+      expect(
+        await repo.favoriteResourceRefs(tracks),
+        <FavoriteResourceRef>[(id: 826723, type: 24)],
       );
     });
   });

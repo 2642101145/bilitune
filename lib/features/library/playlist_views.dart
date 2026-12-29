@@ -4,6 +4,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_dimens.dart';
 import '../../core/theme/app_typography.dart';
 import '../../data/models/models.dart';
+import '../../shared/widgets/app_toast.dart';
 import '../../shared/widgets/cover_image.dart';
 import '../../shared/widgets/track_row.dart';
 import '../../state/providers.dart';
@@ -127,7 +128,7 @@ class TrackSearchField extends StatelessWidget {
   }
 }
 
-class PlaylistDetailView extends StatelessWidget {
+class PlaylistDetailView extends StatefulWidget {
   const PlaylistDetailView({
     super.key,
     required this.playlist,
@@ -142,6 +143,10 @@ class PlaylistDetailView extends StatelessWidget {
     required this.onPlayTrack,
     required this.onPlayAll,
     required this.onRemoveTrack,
+    this.targetFolders = const <BiliFavoriteFolder>[],
+    this.onRemoveTracks,
+    this.onMoveTracks,
+    this.onCopyTracks,
   });
 
   final PlaylistViewData playlist;
@@ -157,9 +162,182 @@ class PlaylistDetailView extends StatelessWidget {
   final VoidCallback? onPlayAll;
   final void Function(Track track)? onRemoveTrack;
 
+  /// 批量移动/复制的可选目标歌单，由调用方传入 library.folders。
+  final List<BiliFavoriteFolder> targetFolders;
+  final Future<int> Function(List<Track> tracks)? onRemoveTracks;
+  final Future<int> Function(
+    List<Track> tracks,
+    BiliFavoriteFolder target,
+  )? onMoveTracks;
+  final Future<int> Function(
+    List<Track> tracks,
+    BiliFavoriteFolder target,
+  )? onCopyTracks;
+
+  @override
+  State<PlaylistDetailView> createState() => _PlaylistDetailViewState();
+}
+
+class _PlaylistDetailViewState extends State<PlaylistDetailView> {
+  bool _manageMode = false;
+  bool _busy = false;
+  final Set<String> _selected = <String>{};
+
+  bool get _canManage =>
+      widget.playlist.kind == PlaylistKind.folder &&
+      widget.onRemoveTracks != null &&
+      widget.onMoveTracks != null &&
+      widget.onCopyTracks != null;
+
+  List<Track> get _selectedTracks => widget.tracks
+      .where((track) => _selected.contains(track.id))
+      .toList(growable: false);
+
+  List<BiliFavoriteFolder> get _targetFolders => widget.targetFolders
+      .where((folder) => folder.mediaId != widget.playlist.mediaId)
+      .toList(growable: false);
+
+  void _toggleSelection(String trackId) {
+    setState(() {
+      if (!_selected.remove(trackId)) _selected.add(trackId);
+    });
+  }
+
+  void _toggleSelectAll() {
+    setState(() {
+      final allSelected = _selectedTracks.length == widget.tracks.length &&
+          widget.tracks.isNotEmpty;
+      if (allSelected) {
+        _selected.clear();
+      } else {
+        _selected.addAll(widget.tracks.map((track) => track.id));
+      }
+    });
+  }
+
+  Future<void> _runBatch({
+    required Future<int> Function(List<Track> selected) action,
+    required String successLabel,
+  }) async {
+    final selected = _selectedTracks;
+    if (selected.isEmpty || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final count = await action(selected);
+      if (!mounted) return;
+      showAppToast(
+        context,
+        message: '$successLabel $count 首',
+        icon: Icons.check_circle_outline_rounded,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      showAppToast(
+        context,
+        message: '操作失败：$error',
+        icon: Icons.error_outline_rounded,
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _confirmRemove() async {
+    final count = _selectedTracks.length;
+    if (count == 0 || _busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('移除收藏'),
+        content: Text(
+          '确定从「${widget.playlist.title}」移除选中的 $count 首歌曲？\n'
+          '移除后这些歌曲的长期缓存会转为临时缓存。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('移除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _runBatch(
+      action: (selected) => widget.onRemoveTracks!(selected),
+      successLabel: '已移除',
+    );
+  }
+
+  Future<void> _pickTargetFolder({required bool move}) async {
+    final candidates = _targetFolders;
+    if (candidates.isEmpty || _busy) return;
+    final target = await showDialog<BiliFavoriteFolder>(
+      context: context,
+      builder: (dialogContext) {
+        final dialogColors = dialogContext.colors;
+        return AlertDialog(
+          title: Text(move ? '移动到歌单' : '复制到歌单'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: candidates.length,
+              itemBuilder: (listContext, index) {
+                final folder = candidates[index];
+                return ListTile(
+                  title: Text(
+                    folder.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.body.copyWith(
+                      color: dialogColors.textPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    '${folder.mediaCount} 首',
+                    style: AppTypography.caption.copyWith(
+                      color: dialogColors.textSecondary,
+                    ),
+                  ),
+                  onTap: () =>
+                      Navigator.of(dialogContext).pop<BiliFavoriteFolder>(folder),
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('取消'),
+            ),
+          ],
+        );
+      },
+    );
+    if (target == null || !mounted) return;
+    await _runBatch(
+      action: (selected) => move
+          ? widget.onMoveTracks!(selected, target)
+          : widget.onCopyTracks!(selected, target),
+      successLabel: move
+          ? '已移动到「${target.title}」'
+          : '已复制到「${target.title}」',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final playlist = widget.playlist;
+    final tracks = widget.tracks;
+    final selectedCount = _selectedTracks.length;
+    final allSelected =
+        tracks.isNotEmpty && selectedCount == tracks.length;
+    final targets = _targetFolders;
     // 返回 Sliver 组：歌曲行交给 SliverList.builder 按视口懒构建，
     // 避免大歌单一次把所有 TrackRow + 封面 widget 全建出来。
     return SliverMainAxisGroup(
@@ -226,7 +404,7 @@ class PlaylistDetailView extends StatelessWidget {
                           ),
                           const SizedBox(height: AppSpacing.s4),
                           FilledButton.icon(
-                            onPressed: onPlayAll,
+                            onPressed: _manageMode ? null : widget.onPlayAll,
                             icon: const Icon(Icons.play_arrow_rounded),
                             label: const Text('播放'),
                           ),
@@ -239,19 +417,20 @@ class PlaylistDetailView extends StatelessWidget {
               const SizedBox(height: AppSpacing.s5),
               Row(
                 children: [
-                  Expanded(
-                    child: TrackSearchField(
-                      controller: searchController,
-                      onChanged: onSearchChanged,
+                  if (!_manageMode)
+                    Expanded(
+                      child: TrackSearchField(
+                        controller: widget.searchController,
+                        onChanged: widget.onSearchChanged,
+                      ),
                     ),
-                  ),
-                  if (trackKeyword.isNotEmpty) ...[
+                  if (!_manageMode && widget.trackKeyword.isNotEmpty) ...[
                     const SizedBox(width: AppSpacing.s2),
                     IconButton(
                       tooltip: '清空搜索',
                       onPressed: () {
-                        searchController.clear();
-                        onSearchChanged('');
+                        widget.searchController.clear();
+                        widget.onSearchChanged('');
                       },
                       icon: Icon(
                         Icons.close_rounded,
@@ -259,9 +438,79 @@ class PlaylistDetailView extends StatelessWidget {
                       ),
                     ),
                   ],
+                  if (!_manageMode && _canManage) ...[
+                    const SizedBox(width: AppSpacing.s2),
+                    IconButton(
+                      tooltip: '批量管理',
+                      onPressed: tracks.isEmpty
+                          ? null
+                          : () => setState(() {
+                              _manageMode = true;
+                              _selected.clear();
+                            }),
+                      icon: Icon(
+                        Icons.checklist_rounded,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                  if (_manageMode) ...[
+                    Text(
+                      '已选 $selectedCount 首',
+                      style: AppTypography.body.copyWith(
+                        color: colors.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: _busy ? null : _toggleSelectAll,
+                      child: Text(allSelected ? '取消全选' : '全选'),
+                    ),
+                    TextButton(
+                      onPressed: _busy
+                          ? null
+                          : () => setState(() {
+                              _manageMode = false;
+                              _selected.clear();
+                            }),
+                      child: const Text('完成'),
+                    ),
+                  ],
                 ],
               ),
-              if (isLoadingTracks) ...[
+              if (_manageMode) ...[
+                const SizedBox(height: AppSpacing.s3),
+                Wrap(
+                  spacing: AppSpacing.s2,
+                  runSpacing: AppSpacing.s2,
+                  children: [
+                    _ManageAction(
+                      label: '移除收藏',
+                      icon: Icons.delete_outline_rounded,
+                      enabled: selectedCount > 0 && !_busy,
+                      onPressed: _confirmRemove,
+                    ),
+                    _ManageAction(
+                      label: '移动到...',
+                      icon: Icons.drive_file_move_outlined,
+                      enabled: selectedCount > 0 && targets.isNotEmpty && !_busy,
+                      onPressed: () => _pickTargetFolder(move: true),
+                    ),
+                    _ManageAction(
+                      label: '复制到...',
+                      icon: Icons.content_copy_rounded,
+                      enabled: selectedCount > 0 && targets.isNotEmpty && !_busy,
+                      onPressed: () => _pickTargetFolder(move: false),
+                    ),
+                  ],
+                ),
+                if (_busy) ...[
+                  const SizedBox(height: AppSpacing.s2),
+                  const LinearProgressIndicator(minHeight: 2),
+                ],
+              ],
+              if (widget.isLoadingTracks) ...[
                 const SizedBox(height: AppSpacing.s3),
                 const LinearProgressIndicator(minHeight: 2),
               ],
@@ -275,7 +524,9 @@ class PlaylistDetailView extends StatelessWidget {
                     borderRadius: AppRadius.mdAll,
                   ),
                   child: Text(
-                    trackKeyword.isNotEmpty ? '没有找到匹配的歌曲' : playlist.emptyText,
+                    widget.trackKeyword.isNotEmpty
+                        ? '没有找到匹配的歌曲'
+                        : playlist.emptyText,
                     style: AppTypography.body.copyWith(
                       color: colors.textSecondary,
                     ),
@@ -293,19 +544,56 @@ class PlaylistDetailView extends StatelessWidget {
               return TrackRow(
                 index: i,
                 track: track,
-                isCurrent: currentTrackId == track.id,
-                isPlaying: isCurrentTrackPlaying && currentTrackId == track.id,
+                isCurrent: widget.currentTrackId == track.id,
+                isPlaying: widget.isCurrentTrackPlaying &&
+                    widget.currentTrackId == track.id,
                 liked: playlist.kind == PlaylistKind.folder,
                 downloaded: downloadKey != null &&
-                    downloadedKeys.contains(downloadKey),
-                onLike: onRemoveTrack == null
+                    widget.downloadedKeys.contains(downloadKey),
+                selectionMode: _manageMode,
+                selected: _selected.contains(track.id),
+                onSelectionChanged: () => _toggleSelection(track.id),
+                onLike: widget.onRemoveTrack == null
                     ? null
-                    : () => onRemoveTrack!(track),
-                onTap: () => onPlayTrack(track),
+                    : () => widget.onRemoveTrack!(track),
+                onTap: () => widget.onPlayTrack(track),
               );
             },
           ),
       ],
+    );
+  }
+}
+
+class _ManageAction extends StatelessWidget {
+  const _ManageAction({
+    required this.label,
+    required this.icon,
+    required this.enabled,
+    required this.onPressed,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool enabled;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return OutlinedButton.icon(
+      onPressed: enabled ? onPressed : null,
+      icon: Icon(icon, size: 18),
+      label: Text(label),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: colors.textPrimary,
+        side: BorderSide(color: colors.textPrimary.withValues(alpha: 0.16)),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.s3,
+          vertical: AppSpacing.s2,
+        ),
+        visualDensity: VisualDensity.compact,
+      ),
     );
   }
 }

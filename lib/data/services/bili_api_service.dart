@@ -7,6 +7,12 @@ import '../../core/network/bili_api_exception.dart';
 import '../../core/network/bili_cookie_store.dart';
 import '../../core/network/bili_wbi_signer.dart';
 
+/// B 站收藏资源身份，格式为 `{id}:{type}`：2=视频稿件（avid），12=音频（auid）。
+typedef FavoriteResourceRef = ({int id, int type});
+
+String formatFavoriteResources(Iterable<FavoriteResourceRef> resources) =>
+    resources.map((ref) => '${ref.id}:${ref.type}').join(',');
+
 class BiliApiService {
   BiliApiService(this._dio, this._cookieStore, this._wbiSigner);
 
@@ -382,11 +388,64 @@ class BiliApiService {
     required int mediaId,
     required List<int> aids,
   }) async {
+    await deleteFavoriteResourceRefs(
+      mediaId: mediaId,
+      resources: [for (final aid in aids) (id: aid, type: 2)],
+    );
+  }
+
+  Future<void> deleteFavoriteResourceRefs({
+    required int mediaId,
+    required List<FavoriteResourceRef> resources,
+  }) async {
+    if (resources.isEmpty) return;
     final response = await _postForm(
       BiliApiEndpoints.favoriteResourceBatchDelete,
       data: <String, dynamic>{
         'media_id': mediaId,
-        'resources': aids.map((aid) => '$aid:2').join(','),
+        'resources': formatFavoriteResources(resources),
+      },
+      requireCsrf: true,
+    );
+    _checkedData(response);
+  }
+
+  Future<void> moveFavoriteResources({
+    required int mid,
+    required int srcMediaId,
+    required int tarMediaId,
+    required List<FavoriteResourceRef> resources,
+  }) async {
+    if (resources.isEmpty) return;
+    final response = await _postForm(
+      BiliApiEndpoints.favoriteResourceMove,
+      data: <String, dynamic>{
+        'src_media_id': srcMediaId,
+        'tar_media_id': tarMediaId,
+        'mid': mid,
+        'resources': formatFavoriteResources(resources),
+        'platform': 'web',
+      },
+      requireCsrf: true,
+    );
+    _checkedData(response);
+  }
+
+  Future<void> copyFavoriteResources({
+    required int mid,
+    required int srcMediaId,
+    required int tarMediaId,
+    required List<FavoriteResourceRef> resources,
+  }) async {
+    if (resources.isEmpty) return;
+    final response = await _postForm(
+      BiliApiEndpoints.favoriteResourceCopy,
+      data: <String, dynamic>{
+        'src_media_id': srcMediaId,
+        'tar_media_id': tarMediaId,
+        'mid': mid,
+        'resources': formatFavoriteResources(resources),
+        'platform': 'web',
       },
       requireCsrf: true,
     );

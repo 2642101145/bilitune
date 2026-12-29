@@ -303,11 +303,104 @@ class BiliMusicRepository {
     required Track track,
     required int mediaId,
   }) async {
-    final aid = track.aid ?? (await _hydrateVideoTrack(track)).aid;
-    if (aid == null) {
-      throw StateError('当前内容没有可移除的 av 号。');
+    final refs = await favoriteResourceRefs(<Track>[track]);
+    if (refs.isEmpty) {
+      throw StateError('当前内容没有可移除的收藏资源标识。');
     }
-    await _api.deleteFavoriteResources(mediaId: mediaId, aids: [aid]);
+    await _api.deleteFavoriteResourceRefs(mediaId: mediaId, resources: refs);
+  }
+
+  /// 将收藏夹歌曲解析成 B 站批量操作所需的 `{id}:{type}` 身份。
+  /// 必须以收藏夹条目原始 type 为准（实测存在 type=24 的视频收藏，
+  /// 误发 `:2` 时 B 站会返回 code=0 但静默不执行）；仅在没有原始
+  /// favoriteType 时才按 ContentType 兜底推断 12（音频）或 2（视频）。
+  Future<List<FavoriteResourceRef>> favoriteResourceRefs(
+    List<Track> tracks,
+  ) async {
+    final refs = <FavoriteResourceRef>[];
+    final seen = <String>{};
+    for (final track in tracks) {
+      final isAudio = track.type == ContentType.audio;
+      var id = isAudio ? (track.aid ?? track.audioId) : track.aid;
+      if (id == null && !isAudio) {
+        id = (await _hydrateVideoTrack(track)).aid;
+      }
+      if (id == null) continue;
+      final type = track.favoriteType ?? (isAudio ? 12 : 2);
+      final key = '$id:$type';
+      if (seen.add(key)) refs.add((id: id, type: type));
+    }
+    return refs;
+  }
+
+  Future<int> removeTracksFromFavoriteFolder({
+    required List<Track> tracks,
+    required int mediaId,
+  }) async {
+    final refs = await favoriteResourceRefs(tracks);
+    await _forEachFavoriteResourceChunk(refs, (chunk) {
+      return _api.deleteFavoriteResourceRefs(
+        mediaId: mediaId,
+        resources: chunk,
+      );
+    });
+    return refs.length;
+  }
+
+  Future<int> moveTracksBetweenFavoriteFolders({
+    required List<Track> tracks,
+    required int mid,
+    required int srcMediaId,
+    required int tarMediaId,
+  }) async {
+    if (srcMediaId == tarMediaId) {
+      throw StateError('目标歌单不能与当前歌单相同。');
+    }
+    final refs = await favoriteResourceRefs(tracks);
+    await _forEachFavoriteResourceChunk(refs, (chunk) {
+      return _api.moveFavoriteResources(
+        mid: mid,
+        srcMediaId: srcMediaId,
+        tarMediaId: tarMediaId,
+        resources: chunk,
+      );
+    });
+    return refs.length;
+  }
+
+  Future<int> copyTracksBetweenFavoriteFolders({
+    required List<Track> tracks,
+    required int mid,
+    required int srcMediaId,
+    required int tarMediaId,
+  }) async {
+    if (srcMediaId == tarMediaId) {
+      throw StateError('目标歌单不能与当前歌单相同。');
+    }
+    final refs = await favoriteResourceRefs(tracks);
+    await _forEachFavoriteResourceChunk(refs, (chunk) {
+      return _api.copyFavoriteResources(
+        mid: mid,
+        srcMediaId: srcMediaId,
+        tarMediaId: tarMediaId,
+        resources: chunk,
+      );
+    });
+    return refs.length;
+  }
+
+  Future<void> _forEachFavoriteResourceChunk(
+    List<FavoriteResourceRef> refs,
+    Future<void> Function(List<FavoriteResourceRef> chunk) action,
+  ) async {
+    const chunkSize = 20;
+    for (var i = 0; i < refs.length; i += chunkSize) {
+      final chunk = refs
+          .skip(i)
+          .take(chunkSize)
+          .toList(growable: false);
+      await action(chunk);
+    }
   }
 
   Future<List<Track>> favoriteFolderTracks(
@@ -953,6 +1046,7 @@ class BiliMusicRepository {
           0,
       bvid: bvid,
       aid: aid,
+      favoriteType: _asInt(item['type']),
       webUrl: bvid == null
           ? null
           : Uri.parse('https://www.bilibili.com/video/$bvid'),

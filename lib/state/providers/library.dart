@@ -362,6 +362,137 @@ class LibraryNotifier extends Notifier<LibraryState> {
     }
   }
 
+  /// 批量取消收藏：成功后逐首把歌单长期缓存降级为临时缓存，与单条移除一致。
+  Future<int> removeTracksFromFavoriteFolder(
+    List<Track> tracks,
+    int mediaId,
+  ) async {
+    if (tracks.isEmpty) return 0;
+    state = state.copyWith(errorMessage: null);
+    try {
+      final count = await ref
+          .read(biliMusicRepositoryProvider)
+          .removeTracksFromFavoriteFolder(tracks: tracks, mediaId: mediaId);
+      _demoteTracksToTemporary(tracks);
+      await _reloadAfterFavoriteMutation(mediaId);
+      return count;
+    } catch (error) {
+      state = state.copyWith(errorMessage: error.toString());
+      rethrow;
+    }
+  }
+
+  /// 批量移动到其他歌单：源歌单中不再存在，缓存按取消收藏语义降级。
+  Future<int> moveTracksToFavoriteFolder(
+    List<Track> tracks,
+    int srcMediaId,
+    int tarMediaId,
+  ) async {
+    if (tracks.isEmpty) return 0;
+    final mid = _requireMid();
+    state = state.copyWith(errorMessage: null);
+    try {
+      final count = await ref
+          .read(biliMusicRepositoryProvider)
+          .moveTracksBetweenFavoriteFolders(
+            tracks: tracks,
+            mid: mid,
+            srcMediaId: srcMediaId,
+            tarMediaId: tarMediaId,
+          );
+      _demoteTracksToTemporary(tracks);
+      await _reloadAfterFavoriteMutation(srcMediaId);
+      return count;
+    } catch (error) {
+      state = state.copyWith(errorMessage: error.toString());
+      rethrow;
+    }
+  }
+
+  /// 批量复制到其他歌单：源歌单收藏不变，长期缓存保持。
+  Future<int> copyTracksToFavoriteFolder(
+    List<Track> tracks,
+    int srcMediaId,
+    int tarMediaId,
+  ) async {
+    if (tracks.isEmpty) return 0;
+    final mid = _requireMid();
+    state = state.copyWith(errorMessage: null);
+    try {
+      final count = await ref
+          .read(biliMusicRepositoryProvider)
+          .copyTracksBetweenFavoriteFolders(
+            tracks: tracks,
+            mid: mid,
+            srcMediaId: srcMediaId,
+            tarMediaId: tarMediaId,
+          );
+      await _reloadAfterFavoriteMutation(srcMediaId);
+      return count;
+    } catch (error) {
+      state = state.copyWith(errorMessage: error.toString());
+      rethrow;
+    }
+  }
+
+  int? _currentMid() {
+    final auth = ref.read(authProvider);
+    return auth.credential?.mid ?? auth.account?.mid;
+  }
+
+  int _requireMid() {
+    final mid = _currentMid();
+    if (mid == null) {
+      throw StateError('请先登录 B 站账号后再操作收藏夹。');
+    }
+    return mid;
+  }
+
+  void _demoteTracksToTemporary(List<Track> tracks) {
+    final cache = ref.read(audioCacheProvider.notifier);
+    for (final track in tracks) {
+      unawaited(cache.demoteToTemporary(track));
+    }
+  }
+
+  /// 批量操作成功后只刷新受影响的歌单计数与当前详情页列表，
+  /// 不走 _bootstrap 重置整个 state，避免详情页闪回默认歌单。
+  Future<void> _reloadAfterFavoriteMutation(int changedMediaId) async {
+    final local = ref.read(appLocalStoreProvider);
+    final repository = ref.read(biliMusicRepositoryProvider);
+    try {
+      final mid = _currentMid();
+      if (mid != null) {
+        final hidden = (await local.readHiddenFolderIds()).toSet();
+        final synced = await repository.favoriteFolders(mid);
+        final folders = synced
+            .where((folder) => !hidden.contains(folder.mediaId))
+            .toList(growable: false);
+        state = state.copyWith(folders: folders);
+      }
+      final selectedId = state.selectedFolderId;
+      if (selectedId != null &&
+          selectedId == changedMediaId &&
+          selectedId != libraryDownloadsPlaylistId) {
+        final keyword = state.trackKeyword.trim();
+        final tracks = await repository.favoriteFolderTracks(
+          selectedId,
+          keyword: keyword.isEmpty ? null : keyword,
+        );
+        if (state.selectedFolderId == selectedId) {
+          state = state.copyWith(selectedFolderTracks: tracks);
+          if (keyword.isEmpty) {
+            unawaited(local.saveFolderTracksCache(selectedId, tracks));
+          }
+        }
+      }
+    } catch (error) {
+      state = state.copyWith(
+        errorMessage: '操作已完成，但刷新歌单失败：$error',
+      );
+    }
+  }
+
   Future<void> recordPlayback(Track track) async {
     final local = ref.read(appLocalStoreProvider);
     final history = await local.readPlaybackHistory();

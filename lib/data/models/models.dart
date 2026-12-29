@@ -104,6 +104,7 @@ class Track {
     this.aid,
     this.cid,
     this.audioId,
+    this.favoriteType,
     this.webUrl,
     this.sourceUrl,
     this.sourceExpiresAt,
@@ -124,6 +125,10 @@ class Track {
   final int? aid;
   final int? cid;
   final int? audioId;
+
+  /// B 站收藏夹内这条资源的原始 type（2 视频 / 12 音频 / 24 等），
+  /// 批量移除/移动/复制必须以它为 `{id}:{type}`，不能由 ContentType 推断。
+  final int? favoriteType;
   final Uri? webUrl;
   final String? sourceUrl;
   final DateTime? sourceExpiresAt;
@@ -141,6 +146,7 @@ class Track {
     Object? aid = _unset,
     Object? cid = _unset,
     Object? audioId = _unset,
+    Object? favoriteType = _unset,
     Object? webUrl = _unset,
     Object? sourceUrl = _unset,
     Object? sourceExpiresAt = _unset,
@@ -160,6 +166,9 @@ class Track {
       aid: identical(aid, _unset) ? this.aid : aid as int?,
       cid: identical(cid, _unset) ? this.cid : cid as int?,
       audioId: identical(audioId, _unset) ? this.audioId : audioId as int?,
+      favoriteType: identical(favoriteType, _unset)
+          ? this.favoriteType
+          : favoriteType as int?,
       webUrl: identical(webUrl, _unset) ? this.webUrl : webUrl as Uri?,
       sourceUrl: identical(sourceUrl, _unset)
           ? this.sourceUrl
@@ -184,6 +193,7 @@ class Track {
       'aid': aid,
       'cid': cid,
       'audioId': audioId,
+      'favoriteType': favoriteType,
       'webUrl': webUrl?.toString(),
       'sourceUrl': sourceUrl,
       'sourceExpiresAt': sourceExpiresAt?.millisecondsSinceEpoch,
@@ -213,6 +223,7 @@ class Track {
       aid: (json['aid'] as num?)?.toInt(),
       cid: (json['cid'] as num?)?.toInt(),
       audioId: (json['audioId'] as num?)?.toInt(),
+      favoriteType: (json['favoriteType'] as num?)?.toInt(),
       webUrl: webUrl == null || webUrl.isEmpty ? null : Uri.tryParse(webUrl),
       sourceUrl: json['sourceUrl']?.toString(),
       sourceExpiresAt: sourceExpiresAt == null

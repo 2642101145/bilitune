@@ -216,6 +216,29 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
                       selected.mediaId!,
                     )
                   : null,
+              targetFolders: library.folders,
+              onRemoveTracks: selected.kind == PlaylistKind.folder
+                  ? (tracks) => libraryNotifier.removeTracksFromFavoriteFolder(
+                      tracks,
+                      selected.mediaId!,
+                    )
+                  : null,
+              onMoveTracks: selected.kind == PlaylistKind.folder
+                  ? (tracks, target) =>
+                      libraryNotifier.moveTracksToFavoriteFolder(
+                        tracks,
+                        selected.mediaId!,
+                        target.mediaId,
+                      )
+                  : null,
+              onCopyTracks: selected.kind == PlaylistKind.folder
+                  ? (tracks, target) =>
+                      libraryNotifier.copyTracksToFavoriteFolder(
+                        tracks,
+                        selected.mediaId!,
+                        target.mediaId,
+                      )
+                  : null,
             ),
           ),
           const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.s12)),

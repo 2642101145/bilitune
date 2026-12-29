@@ -42,6 +42,8 @@ class BiliApiEndpoints {
   static final favoriteResourceBatchDelete = api(
     '/x/v3/fav/resource/batch-del',
   );
+  static final favoriteResourceMove = api('/x/v3/fav/resource/move');
+  static final favoriteResourceCopy = api('/x/v3/fav/resource/copy');
   static final historyCursor = api('/x/web-interface/history/cursor');
 
   static final hotWords = search('/main/hotword');

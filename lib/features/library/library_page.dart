@@ -96,6 +96,27 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
               selected.mediaId!,
             )
           : null,
+      targetFolders: library.folders,
+      onRemoveTracks: selected.kind == PlaylistKind.folder
+          ? (tracks) => libraryNotifier.removeTracksFromFavoriteFolder(
+              tracks,
+              selected.mediaId!,
+            )
+          : null,
+      onMoveTracks: selected.kind == PlaylistKind.folder
+          ? (tracks, target) => libraryNotifier.moveTracksToFavoriteFolder(
+              tracks,
+              selected.mediaId!,
+              target.mediaId,
+            )
+          : null,
+      onCopyTracks: selected.kind == PlaylistKind.folder
+          ? (tracks, target) => libraryNotifier.copyTracksToFavoriteFolder(
+              tracks,
+              selected.mediaId!,
+              target.mediaId,
+            )
+          : null,
     );
 
     // 移动端：本页只展示歌单列表，点某歌单 push 独立详情页。
