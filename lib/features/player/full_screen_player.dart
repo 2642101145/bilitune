@@ -24,7 +24,10 @@ const double _overlayStatusBarInset = 48;
 const double _minReportedTopInset = 24;
 
 class FullScreenPlayer extends ConsumerStatefulWidget {
-  const FullScreenPlayer({super.key});
+  const FullScreenPlayer({super.key, this.embedded = false});
+
+  /// 嵌入桌面/横屏右侧弹出面板时为 true：高度跟随父容器，关闭动作为收起面板。
+  final bool embedded;
 
   @override
   ConsumerState<FullScreenPlayer> createState() => _FullScreenPlayerState();
@@ -58,11 +61,20 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer> {
     );
   }
 
+  void _close() {
+    if (widget.embedded) {
+      ref.read(nowPlayingOpenProvider.notifier).toggle();
+    } else {
+      Navigator.of(context).pop();
+    }
+  }
+
   void _openQueueSheet() {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      constraints: const BoxConstraints(maxWidth: 480),
       builder: (_) => const _QueueSheet(),
     );
   }
@@ -73,28 +85,25 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer> {
     final track = ref.watch(playbackProvider.select((state) => state.track));
     final media = MediaQuery.of(context);
     final reportedTop = media.viewPadding.top;
-    final effectiveTop = reportedTop < _minReportedTopInset
-        ? _overlayStatusBarInset
-        : reportedTop;
-    final topInset = effectiveTop + AppSpacing.s3;
-    final topCompensation = effectiveTop - reportedTop;
-    final bottomInset = media.padding.bottom + AppSpacing.s3;
+    final effectiveTop = widget.embedded || reportedTop >= _minReportedTopInset
+        ? reportedTop
+        : _overlayStatusBarInset;
+    final topInset = widget.embedded
+        ? AppSpacing.s3
+        : effectiveTop + AppSpacing.s3;
+    final topCompensation = widget.embedded ? 0.0 : effectiveTop - reportedTop;
+    final bottomInset = widget.embedded
+        ? AppSpacing.s3
+        : media.padding.bottom + AppSpacing.s3;
     final hue = ((track?.gradientSeed ?? 0) * 47) % 360;
     final topColor = HSLColor.fromAHSL(1, hue.toDouble(), 0.45, 0.30).toColor();
-    final coverSize = math.min(
-      media.size.width - AppSpacing.s12,
-      math.max(
-        media.size.height * 0.40 - topCompensation,
-        media.size.height * 0.28,
-      ),
-    );
 
     return GestureDetector(
       onVerticalDragEnd: (details) {
-        if ((details.primaryVelocity ?? 0) > 200) Navigator.of(context).pop();
+        if ((details.primaryVelocity ?? 0) > 200) _close();
       },
       child: Container(
-        height: media.size.height,
+        height: widget.embedded ? double.infinity : media.size.height,
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
@@ -103,23 +112,36 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer> {
             stops: const [0.0, 0.55],
           ),
         ),
-        child: PageView(
-          controller: _pageController,
-          children: [
-            _buildMainPage(
-              context,
-              track: track,
-              topInset: topInset,
-              bottomInset: bottomInset,
-              coverSize: coverSize,
-            ),
-            _buildLyricsPage(
-              context,
-              track: track,
-              topInset: topInset,
-              bottomInset: bottomInset,
-            ),
-          ],
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            final height = constraints.maxHeight;
+            final coverSize = math.min(
+              width - AppSpacing.s12,
+              math.max(
+                height * (widget.embedded ? 0.38 : 0.40) - topCompensation,
+                height * 0.24,
+              ),
+            );
+            return PageView(
+              controller: _pageController,
+              children: [
+                _buildMainPage(
+                  context,
+                  track: track,
+                  topInset: topInset,
+                  bottomInset: bottomInset,
+                  coverSize: coverSize,
+                ),
+                _buildLyricsPage(
+                  context,
+                  track: track,
+                  topInset: topInset,
+                  bottomInset: bottomInset,
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -142,7 +164,7 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer> {
       child: Column(
         children: [
           _Header(
-            onClose: () => Navigator.of(context).pop(),
+            onClose: _close,
             onImmersive: track == null
                 ? null
                 : () => showImmersivePlayer(context),
@@ -152,6 +174,7 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer> {
                     context: context,
                     isScrollControlled: true,
                     backgroundColor: Colors.transparent,
+                    constraints: const BoxConstraints(maxWidth: 480),
                     builder: (_) => _MoreMenuSheet(track: track),
                   ),
           ),

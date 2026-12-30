@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../state/providers.dart';
 import '../../core/theme/app_dimens.dart';
 import '../playbar/play_bar.dart';
-import 'widgets/now_playing_panel.dart';
+import '../player/full_screen_player.dart';
 import 'widgets/sidebar.dart';
 import 'widgets/top_bar.dart';
 
@@ -37,7 +37,11 @@ class DesktopShell extends ConsumerWidget {
                     child: child,
                   ),
                   child: nowPlayingOpen
-                      ? const NowPlayingPanel(key: ValueKey('now-playing'))
+                      ? SizedBox(
+                          key: const ValueKey('now-playing'),
+                          width: AppLayout.nowPlayingWidth,
+                          child: const FullScreenPlayer(embedded: true),
+                        )
                       : const SizedBox.shrink(),
                 ),
               ],

@@ -50,7 +50,8 @@ class AppLayout {
   static const double playBarHeight = 80;
   static const double sidebarWidth = 240;
   static const double sidebarCollapsedWidth = 64;
-  static const double nowPlayingWidth = 320;
+  /// 横屏/桌面右侧弹出播放面板宽度，接近竖屏手机观感。
+  static const double nowPlayingWidth = 400;
 
   // Mobile
   static const double mobileTopBarHeight = 48;
