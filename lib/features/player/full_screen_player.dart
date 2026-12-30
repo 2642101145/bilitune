@@ -119,7 +119,7 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer> {
             final coverSize = math.min(
               width - AppSpacing.s12,
               math.max(
-                height * (widget.embedded ? 0.38 : 0.40) - topCompensation,
+                height * (widget.embedded ? 0.34 : 0.40) - topCompensation,
                 height * 0.24,
               ),
             );
@@ -609,8 +609,6 @@ class _FullScreenTransportControls extends ConsumerWidget {
 class _LyricsPreview extends ConsumerWidget {
   const _LyricsPreview({required this.onTap});
 
-  static const int _maxLines = 5;
-
   final VoidCallback onTap;
 
   @override
@@ -631,60 +629,101 @@ class _LyricsPreview extends ConsumerWidget {
       }
     }
 
-    final preview = <Widget>[];
-    if (currentIndex < 0) {
-      preview.add(
-        Text(
-          '纯音乐，请欣赏',
-          style: AppTypography.titleM.copyWith(color: colors.textSecondary),
-        ),
-      );
-      preview.add(const SizedBox(height: AppSpacing.s2));
-      preview.add(
-        Text(
-          '左滑查看完整歌词',
-          style: AppTypography.body.copyWith(color: colors.textTertiary),
-        ),
-      );
-    } else {
-      final maxStart = math.max(0, lines.length - _maxLines);
-      final start = math.max(0, math.min(currentIndex - 2, maxStart));
-      final end = math.min(lines.length, start + _maxLines);
-      for (var i = start; i < end; i++) {
-        final distance = (i - currentIndex).abs();
-        final style = switch (distance) {
-          0 => AppTypography.titleM.copyWith(
-              color: colors.brand,
-              fontWeight: FontWeight.w700,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxHeight = constraints.maxHeight;
+        final preview = <Widget>[];
+        if (currentIndex < 0) {
+          preview.add(
+            Text(
+              '纯音乐，请欣赏',
+              style: AppTypography.titleM.copyWith(
+                color: colors.textSecondary,
+              ),
             ),
-          1 => AppTypography.titleS.copyWith(color: colors.textPrimary),
-          _ => AppTypography.body.copyWith(color: colors.textSecondary),
-        };
-        preview.add(
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.s1),
-            child: Text(
-              lines[i].text,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: style,
+          );
+          if (maxHeight >= 64) {
+            preview.add(const SizedBox(height: AppSpacing.s2));
+            preview.add(
+              Text(
+                '左滑查看完整歌词',
+                style: AppTypography.body.copyWith(
+                  color: colors.textTertiary,
+                ),
+              ),
+            );
+          }
+        } else {
+          // 优先展示当前行，再按由近到远顺序扩展，放不下即停止，
+          // 避免多行歌词溢出到下方进度条。
+          final candidates = <int>[currentIndex];
+          for (var offset = 1; offset <= 2; offset++) {
+            if (currentIndex + offset < lines.length) {
+              candidates.add(currentIndex + offset);
+            }
+            if (currentIndex - offset >= 0) {
+              candidates.add(currentIndex - offset);
+            }
+          }
+          final shown = <int>[];
+          var usedHeight = 0.0;
+          for (final i in candidates) {
+            final distance = (i - currentIndex).abs();
+            final style = switch (distance) {
+              0 => AppTypography.titleM.copyWith(
+                  color: colors.brand,
+                  fontWeight: FontWeight.w700,
+                ),
+              1 => AppTypography.titleS.copyWith(color: colors.textPrimary),
+              _ => AppTypography.body.copyWith(color: colors.textSecondary),
+            };
+            final lineHeight =
+                (style.fontSize ?? 14) * (style.height ?? 1.4) +
+                    AppSpacing.s1 * 2;
+            if (usedHeight + lineHeight > maxHeight && shown.isNotEmpty) break;
+            shown.add(i);
+            usedHeight += lineHeight;
+          }
+          shown.sort();
+          for (final i in shown) {
+            final distance = (i - currentIndex).abs();
+            final style = switch (distance) {
+              0 => AppTypography.titleM.copyWith(
+                  color: colors.brand,
+                  fontWeight: FontWeight.w700,
+                ),
+              1 => AppTypography.titleS.copyWith(color: colors.textPrimary),
+              _ => AppTypography.body.copyWith(color: colors.textSecondary),
+            };
+            preview.add(
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.s1),
+                child: Text(
+                  lines[i].text,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: style,
+                ),
+              ),
+            );
+          }
+        }
+
+        return ClipRect(
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: AppRadius.mdAll,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: preview,
+              ),
             ),
           ),
         );
-      }
-    }
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: AppRadius.mdAll,
-      child: Align(
-        alignment: Alignment.topLeft,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: preview,
-        ),
-      ),
+      },
     );
   }
 }
