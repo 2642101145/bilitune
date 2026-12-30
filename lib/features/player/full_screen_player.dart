@@ -31,7 +31,41 @@ class FullScreenPlayer extends ConsumerStatefulWidget {
 }
 
 class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer> {
-  int _tab = 0;
+  // 歌词页位于播放页右侧：左滑切出歌词页，右滑返回播放页。
+  final _pageController = PageController(initialPage: 0);
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  void _openLyricsPage() {
+    if (!_pageController.hasClients) return;
+    _pageController.animateToPage(
+      1,
+      duration: AppDuration.normal,
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _openMainPage() {
+    if (!_pageController.hasClients) return;
+    _pageController.animateToPage(
+      0,
+      duration: AppDuration.normal,
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _openQueueSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const _QueueSheet(),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -50,8 +84,8 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer> {
     final coverSize = math.min(
       media.size.width - AppSpacing.s12,
       math.max(
-        media.size.height * 0.34 - topCompensation,
-        media.size.height * 0.24,
+        media.size.height * 0.40 - topCompensation,
+        media.size.height * 0.28,
       ),
     );
 
@@ -69,65 +103,152 @@ class _FullScreenPlayerState extends ConsumerState<FullScreenPlayer> {
             stops: const [0.0, 0.55],
           ),
         ),
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            AppSpacing.s6,
-            topInset,
-            AppSpacing.s6,
-            bottomInset,
+        child: PageView(
+          controller: _pageController,
+          children: [
+            _buildMainPage(
+              context,
+              track: track,
+              topInset: topInset,
+              bottomInset: bottomInset,
+              coverSize: coverSize,
+            ),
+            _buildLyricsPage(
+              context,
+              track: track,
+              topInset: topInset,
+              bottomInset: bottomInset,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMainPage(
+    BuildContext context, {
+    required Track? track,
+    required double topInset,
+    required double bottomInset,
+    required double coverSize,
+  }) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.s6,
+        topInset,
+        AppSpacing.s6,
+        bottomInset,
+      ),
+      child: Column(
+        children: [
+          _Header(
+            onClose: () => Navigator.of(context).pop(),
+            onImmersive: track == null
+                ? null
+                : () => showImmersivePlayer(context),
+            onMore: track == null
+                ? null
+                : () => showModalBottomSheet<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    backgroundColor: Colors.transparent,
+                    builder: (_) => _MoreMenuSheet(track: track),
+                  ),
           ),
-          child: Column(
-            children: [
-              _Header(
-                onClose: () => Navigator.of(context).pop(),
-                onImmersive: track == null
-                    ? null
-                    : () => showImmersivePlayer(context),
-                onMore: track == null
-                    ? null
-                    : () => showModalBottomSheet<void>(
-                        context: context,
-                        isScrollControlled: true,
-                        backgroundColor: Colors.transparent,
-                        builder: (_) => _MoreMenuSheet(track: track),
-                      ),
+          const SizedBox(height: AppSpacing.s4),
+          Flexible(
+            fit: FlexFit.loose,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: coverSize,
+                maxHeight: coverSize,
               ),
-              const SizedBox(height: AppSpacing.s4),
-              SizedBox(
-                width: coverSize,
-                height: coverSize,
+              child: AspectRatio(
+                aspectRatio: 1,
                 child: CoverImage(
                   url: track?.coverUrl,
                   gradientSeed: track?.gradientSeed ?? 0,
                   radius: AppRadius.lg,
                 ),
               ),
-              const SizedBox(height: AppSpacing.s5),
-              const _TrackTitleActions(),
-              const SizedBox(height: AppSpacing.s4),
-              const _FullScreenProgressControls(),
-              const SizedBox(height: AppSpacing.s3),
-              const _FullScreenTransportControls(),
-              const SizedBox(height: AppSpacing.s4),
-              _MobilePlayerTabs(
-                index: _tab,
-                onChanged: (index) => setState(() => _tab = index),
-              ),
-              const SizedBox(height: AppSpacing.s2),
-              Expanded(child: _tabBody()),
-            ],
+            ),
           ),
-        ),
+          const SizedBox(height: AppSpacing.s5),
+          const _TrackTitleActions(),
+          const SizedBox(height: AppSpacing.s4),
+          Expanded(child: _LyricsPreview(onTap: _openLyricsPage)),
+          const _FullScreenProgressControls(),
+          const SizedBox(height: AppSpacing.s3),
+          _FullScreenTransportControls(onQueue: _openQueueSheet),
+        ],
       ),
     );
   }
 
-  Widget _tabBody() {
-    return switch (_tab) {
-      0 => const _LyricsPaneHost(),
-      1 => const _QueuePaneHost(),
-      _ => const _RelatedPaneHost(),
-    };
+  Widget _buildLyricsPage(
+    BuildContext context, {
+    required Track? track,
+    required double topInset,
+    required double bottomInset,
+  }) {
+    final colors = context.colors;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.s5,
+        topInset,
+        AppSpacing.s5,
+        bottomInset,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 40,
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: '返回播放页',
+                  icon: Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    color: colors.textPrimary,
+                    size: 30,
+                  ),
+                  onPressed: _openMainPage,
+                ),
+                const Spacer(),
+                const _PageIndicator(activePage: 1),
+                const Spacer(),
+                IconButton(
+                  tooltip: '播放队列',
+                  icon: Icon(
+                    Icons.queue_music_rounded,
+                    color: colors.textPrimary,
+                  ),
+                  onPressed: _openQueueSheet,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s3),
+          Text(
+            track?.title ?? '-',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.titleL.copyWith(color: colors.textPrimary),
+          ),
+          const SizedBox(height: AppSpacing.s1),
+          Text(
+            track?.artist ?? '',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.body.copyWith(color: colors.textSecondary),
+          ),
+          const SizedBox(height: AppSpacing.s3),
+          const Expanded(child: _LyricsPaneHost()),
+          const _LyricsProgressControls(),
+        ],
+      ),
+    );
   }
 }
 
@@ -409,7 +530,9 @@ IconData _playModeIcon(PlayMode mode) => switch (mode) {
 };
 
 class _FullScreenTransportControls extends ConsumerWidget {
-  const _FullScreenTransportControls();
+  const _FullScreenTransportControls({required this.onQueue});
+
+  final VoidCallback onQueue;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -424,7 +547,7 @@ class _FullScreenTransportControls extends ConsumerWidget {
     final notifier = ref.read(playbackProvider.notifier);
 
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
         _TransportIcon(
           icon: _playModeIcon(snapshot.mode),
@@ -447,7 +570,98 @@ class _FullScreenTransportControls extends ConsumerWidget {
           size: 40,
           onPressed: notifier.next,
         ),
+        _TransportIcon(
+          icon: Icons.queue_music_rounded,
+          tooltip: '队列 / 相关',
+          onPressed: onQueue,
+        ),
       ],
+    );
+  }
+}
+
+/// QQ 音乐主页同款多行歌词预览：以当前行为中心展示最多 5 行，
+/// 当前行加粗放大高亮，邻近行按距离渐弱；无歌词时显示大字空态。
+/// 点击可直接进入独立歌词页，与左滑手势互补，不占用额外按钮。
+class _LyricsPreview extends ConsumerWidget {
+  const _LyricsPreview({required this.onTap});
+
+  static const int _maxLines = 5;
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = context.colors;
+    final lyrics = ref.watch(nowPlayingLyricsProvider);
+    final position = ref.watch(
+      playbackProvider.select((state) => state.position),
+    );
+    final lines = lyrics.value ?? const <LyricLine>[];
+
+    var currentIndex = -1;
+    if (lines.isNotEmpty && lines.any((line) => line.time > Duration.zero)) {
+      currentIndex = 0;
+      for (var i = 0; i < lines.length; i++) {
+        if (lines[i].time > position) break;
+        currentIndex = i;
+      }
+    }
+
+    final preview = <Widget>[];
+    if (currentIndex < 0) {
+      preview.add(
+        Text(
+          '纯音乐，请欣赏',
+          style: AppTypography.titleM.copyWith(color: colors.textSecondary),
+        ),
+      );
+      preview.add(const SizedBox(height: AppSpacing.s2));
+      preview.add(
+        Text(
+          '左滑查看完整歌词',
+          style: AppTypography.body.copyWith(color: colors.textTertiary),
+        ),
+      );
+    } else {
+      final maxStart = math.max(0, lines.length - _maxLines);
+      final start = math.max(0, math.min(currentIndex - 2, maxStart));
+      final end = math.min(lines.length, start + _maxLines);
+      for (var i = start; i < end; i++) {
+        final distance = (i - currentIndex).abs();
+        final style = switch (distance) {
+          0 => AppTypography.titleM.copyWith(
+              color: colors.brand,
+              fontWeight: FontWeight.w700,
+            ),
+          1 => AppTypography.titleS.copyWith(color: colors.textPrimary),
+          _ => AppTypography.body.copyWith(color: colors.textSecondary),
+        };
+        preview.add(
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.s1),
+            child: Text(
+              lines[i].text,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: style,
+            ),
+          ),
+        );
+      }
+    }
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: AppRadius.mdAll,
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: preview,
+        ),
+      ),
     );
   }
 }
@@ -460,6 +674,7 @@ class _LyricsPaneHost extends ConsumerWidget {
     return _LyricsPane(
       lyrics: ref.watch(nowPlayingLyricsProvider),
       position: ref.watch(playbackProvider.select((state) => state.position)),
+      onSeek: ref.read(playbackProvider.notifier).seek,
     );
   }
 }
@@ -480,6 +695,37 @@ class _QueuePaneHost extends ConsumerWidget {
       onPlay: (track) => ref
           .read(playbackProvider.notifier)
           .playTrack(track, queue: snapshot.queue),
+    );
+  }
+}
+
+class _HistoryPaneHost extends ConsumerWidget {
+  const _HistoryPaneHost();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final history = ref.watch(
+      libraryProvider.select((state) => state.recentHistory),
+    );
+    if (history.isEmpty) {
+      return const _PanelMessage(
+        title: '暂无已播放歌曲',
+        subtitle: '播放过的歌曲会自动记录在这里，可随时回听。',
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.only(top: AppSpacing.s2),
+      itemCount: history.length,
+      itemBuilder: (_, index) {
+        final track = history[index];
+        return _TrackTile(
+          track: track,
+          leadingText: '${index + 1}',
+          onTap: () => ref
+              .read(playbackProvider.notifier)
+              .playTrack(track, queue: history),
+        );
+      },
     );
   }
 }
@@ -520,10 +766,7 @@ class _Header extends StatelessWidget {
             onPressed: onClose,
           ),
           const Spacer(),
-          Text(
-            '正在播放',
-            style: AppTypography.overline.copyWith(color: colors.textSecondary),
-          ),
+          const _PageIndicator(activePage: 0),
           const Spacer(),
           if (onImmersive != null)
             IconButton(
@@ -568,66 +811,205 @@ class _TransportIcon extends StatelessWidget {
   }
 }
 
-class _MobilePlayerTabs extends StatelessWidget {
-  const _MobilePlayerTabs({required this.index, required this.onChanged});
+class _PageIndicator extends StatelessWidget {
+  const _PageIndicator({required this.activePage});
 
-  final int index;
-  final ValueChanged<int> onChanged;
-
-  static const _tabs = <({String label, IconData icon})>[
-    (label: '歌词', icon: Icons.lyrics_outlined),
-    (label: '队列', icon: Icons.queue_music_rounded),
-    (label: '相关', icon: Icons.travel_explore_rounded),
-  ];
+  final int activePage;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.s1),
-      decoration: BoxDecoration(
-        color: colors.bgElevated.withValues(alpha: 0.78),
-        borderRadius: AppRadius.mdAll,
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < 2; i++)
+          AnimatedContainer(
+            duration: AppDuration.fast,
+            margin: const EdgeInsets.symmetric(horizontal: 3),
+            width: i == activePage ? 14 : 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: i == activePage
+                  ? colors.textPrimary
+                  : colors.textSecondary.withValues(alpha: 0.4),
+              borderRadius: BorderRadius.circular(3),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _LyricsProgressControls extends ConsumerWidget {
+  const _LyricsProgressControls();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = context.colors;
+    final snapshot = ref.watch(
+      playbackProvider.select(
+        (state) => (
+          position: state.position,
+          duration: state.duration,
+          progress: state.progress,
+          bufferProgress: state.bufferProgress,
+          isPlaying: state.isPlaying,
+        ),
       ),
+    );
+    final notifier = ref.read(playbackProvider.notifier);
+
+    return Column(
+      children: [
+        BiliProgressBar(
+          value: snapshot.progress,
+          bufferValue: snapshot.bufferProgress,
+          onChangeEnd: notifier.seekFraction,
+        ),
+        const SizedBox(height: AppSpacing.s2),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '${Format.duration(snapshot.position)} / ${Format.duration(snapshot.duration)}',
+                style: AppTypography.caption.copyWith(
+                  color: colors.textSecondary,
+                ),
+              ),
+            ),
+            PlayButton(
+              isPlaying: snapshot.isPlaying,
+              size: 52,
+              onTap: notifier.togglePlay,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// 非全屏弹出页：正在播放（队列）/ 已播放歌曲（最近播放）/ 相关 三段共用同一弹层。
+class _QueueSheet extends ConsumerStatefulWidget {
+  const _QueueSheet();
+
+  @override
+  ConsumerState<_QueueSheet> createState() => _QueueSheetState();
+}
+
+class _QueueSheetState extends ConsumerState<_QueueSheet> {
+  int _tab = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final media = MediaQuery.of(context);
+    final queueCount = ref.watch(
+      playbackProvider.select((state) => state.queue.length),
+    );
+    final historyCount = ref.watch(
+      libraryProvider.select((state) => state.recentHistory.length),
+    );
+    final sheetHeight = (media.size.height * 0.72).clamp(360.0, 720.0);
+
+    return Container(
+      height: sheetHeight,
+      decoration: BoxDecoration(
+        color: colors.bgElevated,
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(20),
+        ),
+      ),
+      child: SafeArea(
+        child: Column(
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              margin: const EdgeInsets.symmetric(vertical: AppSpacing.s3),
+              decoration: BoxDecoration(
+                color: colors.bgHighlight,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            _SheetTabs(
+              index: _tab,
+              queueCount: queueCount,
+              historyCount: historyCount,
+              onChanged: (index) => setState(() => _tab = index),
+            ),
+            const Divider(height: 1),
+            if (_tab == 0) const _QueueToolbar(),
+            Expanded(
+              child: switch (_tab) {
+                0 => const _QueuePaneHost(),
+                1 => const _HistoryPaneHost(),
+                _ => const _RelatedPaneHost(),
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SheetTabs extends StatelessWidget {
+  const _SheetTabs({
+    required this.index,
+    required this.queueCount,
+    required this.historyCount,
+    required this.onChanged,
+  });
+
+  final int index;
+  final int queueCount;
+  final int historyCount;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final labels = <String>[
+      '正在播放 $queueCount',
+      '已播歌曲 $historyCount',
+      '相关',
+    ];
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s4),
       child: Row(
         children: [
-          for (var i = 0; i < _tabs.length; i++)
+          for (var i = 0; i < labels.length; i++)
             Expanded(
               child: InkWell(
-                borderRadius: AppRadius.smAll,
                 onTap: () => onChanged(i),
-                child: AnimatedContainer(
-                  duration: AppDuration.fast,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: i == index ? colors.bgHighlight : Colors.transparent,
-                    borderRadius: AppRadius.smAll,
-                  ),
-                  alignment: Alignment.center,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        _tabs[i].icon,
-                        size: 18,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(height: AppSpacing.s1),
+                    Text(
+                      labels[i],
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.body.copyWith(
                         color: i == index
                             ? colors.textPrimary
                             : colors.textSecondary,
+                        fontWeight: i == index
+                            ? FontWeight.w700
+                            : FontWeight.w400,
                       ),
-                      const SizedBox(width: AppSpacing.s1),
-                      Text(
-                        _tabs[i].label,
-                        style: AppTypography.caption.copyWith(
-                          color: i == index
-                              ? colors.textPrimary
-                              : colors.textSecondary,
-                          fontWeight: i == index
-                              ? FontWeight.w700
-                              : FontWeight.w400,
-                        ),
+                    ),
+                    const SizedBox(height: AppSpacing.s2),
+                    Container(
+                      width: 24,
+                      height: 2,
+                      decoration: BoxDecoration(
+                        color: i == index ? colors.brand : Colors.transparent,
+                        borderRadius: BorderRadius.circular(1),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -637,11 +1019,60 @@ class _MobilePlayerTabs extends StatelessWidget {
   }
 }
 
+class _QueueToolbar extends ConsumerWidget {
+  const _QueueToolbar();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = context.colors;
+    final mode = ref.watch(
+      playbackProvider.select((state) => state.playMode),
+    );
+    final notifier = ref.read(playbackProvider.notifier);
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.s4,
+        vertical: AppSpacing.s2,
+      ),
+      child: Row(
+        children: [
+          InkWell(
+            borderRadius: AppRadius.smAll,
+            onTap: notifier.cyclePlayMode,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  _playModeIcon(mode),
+                  size: 20,
+                  color: colors.textSecondary,
+                ),
+                const SizedBox(width: AppSpacing.s1),
+                Text(
+                  mode.label,
+                  style: AppTypography.caption.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _LyricsPane extends StatefulWidget {
-  const _LyricsPane({required this.lyrics, required this.position});
+  const _LyricsPane({
+    required this.lyrics,
+    required this.position,
+    this.onSeek,
+  });
 
   final AsyncValue<List<LyricLine>> lyrics;
   final Duration position;
+  final ValueChanged<Duration>? onSeek;
 
   @override
   State<_LyricsPane> createState() => _LyricsPaneState();
@@ -686,22 +1117,28 @@ class _LyricsPaneState extends State<_LyricsPane> {
           itemCount: lines.length,
           itemBuilder: (_, i) {
             final current = i == currentIndex;
-            return Padding(
-              key: _lineKeys[i],
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.s2),
-              child: AnimatedDefaultTextStyle(
-                duration: AppDuration.fast,
-                curve: Curves.easeOut,
-                style: (current ? AppTypography.titleS : AppTypography.body)
-                    .copyWith(
-                      color: current ? colors.brand : colors.textSecondary,
-                      fontWeight: current ? FontWeight.w700 : FontWeight.w400,
-                    ),
-                child: Text(
-                  lines[i].text,
-                  textAlign: TextAlign.center,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
+            final line = lines[i];
+            return InkWell(
+              onTap: timed && widget.onSeek != null
+                  ? () => widget.onSeek!(line.time)
+                  : null,
+              child: Padding(
+                key: _lineKeys[i],
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.s2),
+                child: AnimatedDefaultTextStyle(
+                  duration: AppDuration.fast,
+                  curve: Curves.easeOut,
+                  style: (current ? AppTypography.titleS : AppTypography.body)
+                      .copyWith(
+                        color: current ? colors.brand : colors.textSecondary,
+                        fontWeight: current ? FontWeight.w700 : FontWeight.w400,
+                      ),
+                  child: Text(
+                    line.text,
+                    textAlign: TextAlign.center,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
             );
@@ -771,10 +1208,18 @@ class _QueuePane extends StatelessWidget {
       itemCount: queue.length,
       itemBuilder: (_, index) {
         final track = queue[index];
+        final selected = track.id == currentTrackId;
         return _TrackTile(
           track: track,
-          selected: track.id == currentTrackId,
+          selected: selected,
           leadingText: '${index + 1}',
+          trailing: selected
+              ? Icon(
+                  Icons.graphic_eq_rounded,
+                  size: 18,
+                  color: context.colors.brand,
+                )
+              : null,
           onTap: () => onPlay(track),
         );
       },
@@ -819,12 +1264,14 @@ class _TrackTile extends StatelessWidget {
     required this.track,
     this.selected = false,
     this.leadingText,
+    this.trailing,
     this.onTap,
   });
 
   final Track track;
   final bool selected;
   final String? leadingText;
+  final Widget? trailing;
   final VoidCallback? onTap;
 
   @override
@@ -892,6 +1339,10 @@ class _TrackTile extends StatelessWidget {
                   ],
                 ),
               ),
+              if (trailing != null) ...[
+                const SizedBox(width: AppSpacing.s2),
+                trailing!,
+              ],
             ],
           ),
         ),
